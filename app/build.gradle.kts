@@ -19,7 +19,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = project.findProperty("novaVersionCode")?.toString()?.toInt() ?: 1
-        versionName = rootProject.file("version.txt").readText().trim()
+        versionName = project.findProperty("novaVersionName")?.toString() ?: "0.1.0-dev"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     signingConfigs {

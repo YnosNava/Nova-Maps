@@ -182,6 +182,12 @@ class CoreTest {
         assertEquals("B", r.line); assertEquals(Severity.BLOCKING, r.alerts.single().severity)
     }
 
+    @Test fun `mises a jour`() {
+        assertTrue(Updates.compare("v0.10.0", "0.9.9") > 0); assertTrue(Updates.compare("v0.2.0", "0.2.0-alpha") > 0); assertEquals(0, Updates.compare("v0.2.0-alpha", "0.2.0-alpha"))
+        val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u2"}]}]"""
+        assertEquals("v0.2.0-alpha" to "u2", Updates.newer(body, "0.1.0-alpha")); assertNull(Updates.newer(body, "0.2.0-alpha"))
+    }
+
     @Test fun `le style de carte est un JSON complet`() {
         for (night in listOf(true, false)) { val s = parse(MapStyle.json(night)); assertEquals("8", s.str("version")); assertTrue(s.arr("layers").size > 20) }
     }

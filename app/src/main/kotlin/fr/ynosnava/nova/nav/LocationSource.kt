@@ -21,6 +21,8 @@ object LocationSource : LocationListener {
     private val users = HashSet<String>()
     private var running = false
     private var lastGps = 0L
+    /** Pendant les essais, seul [push] parle : le GPS de l'émulateur se croit en Californie. */
+    var simulated = false
     private val flow = MutableStateFlow<Fix?>(null)
     val fix: StateFlow<Fix?> get() = flow
 
@@ -59,6 +61,7 @@ object LocationSource : LocationListener {
     }
 
     private fun publish(l: Location) {
+        if (simulated) return
         val speed = if (l.hasSpeed()) l.speed.toDouble() else 0.0
         push(Fix(LatLon(l.latitude, l.longitude), if (speed < 0.6) 0.0 else speed, if (l.hasBearing() && speed > 1.2) l.bearing.toDouble() else null, if (l.hasAccuracy()) l.accuracy.toDouble() else 30.0, l.time))
     }

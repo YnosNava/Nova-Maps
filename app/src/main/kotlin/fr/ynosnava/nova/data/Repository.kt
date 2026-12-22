@@ -163,6 +163,9 @@ object Repository {
 
     suspend fun traffic(api: Navitia, key: String): List<LineReport> = api.parseReports(call(api.reportsUrl(), header = api.header to key))
 
+    /** La dernière version publiée sur GitHub, si elle est plus récente : son nom et l'adresse de l'APK. */
+    suspend fun update(): Pair<String, String>? = Updates.newer(call(Updates.URL), BuildConfig.VERSION_NAME)
+
     /** Comme runCatching, sans avaler l'annulation d'une coroutine. */
     suspend fun <T> attempt(block: suspend () -> T): Result<T> = try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
 

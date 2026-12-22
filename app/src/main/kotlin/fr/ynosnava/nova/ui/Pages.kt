@@ -206,6 +206,10 @@ fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.bac
 
         Section("À propos")
         Body("Nova-Auto ${BuildConfig.VERSION_NAME}. Logiciel libre (AGPL-3.0), sans pub ni pisteur.", size = 14.sp)
+        Spacer(Modifier.height(10.dp))
+        val found = vm.update
+        Action(if (found != null) "Télécharger ${found.first}" else "Chercher une mise à jour", filled = found != null) { if (found != null) uri.openUri(found.second) else vm.checkUpdate() }
+        if (vm.updateNote.isNotBlank()) Body(vm.updateNote, Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(6.dp))
         Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(10.dp))

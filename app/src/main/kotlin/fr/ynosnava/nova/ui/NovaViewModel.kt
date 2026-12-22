@@ -253,6 +253,19 @@ class NovaViewModel : ViewModel() {
         if (p.sncfKey.isNotBlank()) viewModelScope.launch { sncfTraffic = Load(sncfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.SNCF, p.sncfKey) }.onSuccess { sncfTraffic = Load(it) }.onFailure { sncfTraffic = Load(error = Repository.explain(it)) } }
     }
 
+    // --- Mise à jour ---
+    var update by mutableStateOf<Pair<String, String>?>(null)
+        private set
+    var updateNote by mutableStateOf("")
+        private set
+
+    fun checkUpdate() {
+        updateNote = "Recherche…"
+        viewModelScope.launch {
+            Repository.attempt { Repository.update() }.onSuccess { update = it; updateNote = if (it == null) "Vous avez la dernière version." else "" }.onFailure { updateNote = Repository.explain(it) }
+        }
+    }
+
     // --- Carburants ---
     var stations by mutableStateOf<List<Station>>(emptyList())
         private set

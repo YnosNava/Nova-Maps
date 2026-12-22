@@ -1,8 +1,10 @@
 name: APK
 
+# Comme fair-auto : poser une étiquette v… publie une version. Les autres envois ne font que vérifier.
 on:
   push:
     branches: [main, atelier]
+    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "21" }
       - uses: gradle/actions/setup-gradle@v4
-      # Avec les quatre secrets, chaque version s'installe par-dessus la précédente.
+      # Les mêmes quatre secrets que fair-auto. Avec eux, chaque version s'installe par-dessus la précédente.
       - name: Clé de signature
         env:
           KEY: ${{ secrets.KEYSTORE_BASE64 }}
@@ -31,16 +33,13 @@ jobs:
             echo "::warning::Aucun secret de signature : APK signé par une clé jetable."
           fi
       - name: Essais et compilation
-        run: ./gradlew --stacktrace :core:test :app:assembleRelease -PnovaVersionCode=$((1000 + GITHUB_RUN_NUMBER))
-      - run: cp app/build/outputs/apk/release/app-release.apk nova-auto.apk
+        run: |
+          case "$GITHUB_REF" in refs/tags/v*) name="${GITHUB_REF_NAME#v}" ;; *) name="0.0.0-essai" ;; esac
+          ./gradlew :core:test :app:assembleRelease -PnovaVersionName="$name" -PnovaVersionCode=$((1000 + GITHUB_RUN_NUMBER))
+          cp app/build/outputs/apk/release/app-release.apk nova-auto.apk
       - uses: actions/upload-artifact@v4
         with: { name: nova-auto, path: nova-auto.apk }
-      # Une version ne sort que lorsque version.txt change.
       - name: Publier la version
-        if: github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: |
-          v="v$(cat version.txt)"
-          if gh release view "$v" >/dev/null 2>&1; then echo "$v existe déjà"; else
-            gh release create "$v" nova-auto.apk --target "$GITHUB_SHA" --prerelease --title "Nova-Auto $v" --notes-file NOTES.md
-          fi
+        run: gh release create "$GITHUB_REF_NAME" nova-auto.apk --verify-tag --prerelease --generate-notes --title "Nova-Auto $GITHUB_REF_NAME" --notes-file NOTES.md

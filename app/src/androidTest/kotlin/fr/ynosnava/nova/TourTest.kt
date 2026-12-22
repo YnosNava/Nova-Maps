@@ -38,6 +38,7 @@ class TourTest {
 
     @Test fun tour() {
         for (p in listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)) inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, p)
+        LocationSource.simulated = true
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var act: MainActivity
             scenario.onActivity { act = it }
