@@ -51,8 +51,6 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     private var fuelAt: LatLon? = null
     private var fuelMarkers: List<Marker> = emptyList()
 
-    init { lifecycle.addObserver(this) }
-
     override fun onCreate(owner: LifecycleOwner) {
         this.owner = owner
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
@@ -90,6 +88,9 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         override fun onFling(vx: Float, vy: Float) = Unit
         override fun onScale(x: Float, y: Float, factor: Float) { if (factor > 0) stage?.map?.zoomBy(factor.toDouble(), x, y) }
     }
+
+    // Après [surface] : l'inscription appelle onCreate sur-le-champ, qui en a besoin.
+    init { lifecycle.addObserver(this) }
 
     fun refreshTheme() {
         val night = when (Settings.now.theme) { fr.ynosnava.nova.data.Theme.DAY -> false; fr.ynosnava.nova.data.Theme.NIGHT -> true; else -> carContext.isDarkMode }
