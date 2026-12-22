@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
 
 class ApiException(val code: Int, message: String) : IOException(message)
 
+/** Le relais personnel explique lui-même ce qui cloche. */
+class RelayException(message: String) : IOException(message)
+
 /** Tous les échanges avec l'extérieur passent ici. */
 object Repository {
     private const val TAG = "Nova"
@@ -37,7 +40,7 @@ object Repository {
 
     fun init(context: Context) { files = context.filesDir }
 
-    private suspend fun call(url: String, body: String? = null, header: Pair<String, String>? = null, charset: java.nio.charset.Charset? = null): String = withContext(Dispatchers.IO) {
+    private suspend fun call(url: String, body: String? = null, header: Pair<String, String>? = null, charset: java.nio.charset.Charset? = null, relay: Boolean = false): String = withContext(Dispatchers.IO) {
         val r = Request.Builder().url(url).apply {
             if (body != null) post(body.toRequestBody(JSON))
             if (header != null) header(header.first, header.second)
@@ -46,6 +49,7 @@ object Repository {
             val text = if (charset != null) String(res.body.bytes(), charset) else res.body.string()
             if (!res.isSuccessful) {
                 Log.w(TAG, "${r.url.host} a répondu ${res.code}")
+                if (relay) Regex("\"erreur\":\"([^\"]+)\"").find(text)?.let { throw RelayException(it.groupValues[1]) }
                 throw ApiException(res.code, "${r.url.host} : erreur ${res.code}")
             }
             text
@@ -117,11 +121,11 @@ object Repository {
         val p = Settings.now
         val idf = Navitia.inIleDeFrance(from) && Navitia.inIleDeFrance(to)
         val official = when {
-            idf && p.primKey.isNotBlank() -> Navitia.PRIM to p.primKey
-            !idf && p.sncfKey.isNotBlank() -> Navitia.SNCF to p.sncfKey
+            idf && p.hasPrim -> Navitia.PRIM
+            !idf && p.hasSncf -> Navitia.SNCF
             else -> null
         }
-        val a = official?.let { (api, key) -> async { attempt { api.parsePlan(call(api.planUrl(from, to, time, arriveBy, bike), header = api.header to key)) } } }
+        val a = official?.let { api -> async { attempt { api.parsePlan(ask(api, api.planUrl(from, to, time, arriveBy, bike))) } } }
         val b = async { attempt { Transitous.parsePlan(call(Transitous.planUrl(from, to, time, arriveBy, bike))).filter { j -> j.legs.any { !it.kind.street } } } }
         val ra = a?.await(); val rb = b.await()
         // En Île-de-France l'API officielle suffit ; ailleurs elle ignore les réseaux locaux, on garde donc les deux.
@@ -161,7 +165,21 @@ object Repository {
     suspend fun departures(stop: String): List<Departure> = Transitous.parseDepartures(call(Transitous.departuresUrl(stop)))
     suspend fun trip(id: String): Journey? = Transitous.parseTrip(call(Transitous.tripUrl(id)))
 
-    suspend fun traffic(api: Navitia, key: String): List<LineReport> = api.parseReports(call(api.reportsUrl(), header = api.header to key))
+    suspend fun traffic(api: Navitia): List<LineReport> = api.parseReports(ask(api, api.reportsUrl()))
+
+    /** Par le relais s'il est réglé, sinon directement avec la clé du téléphone. */
+    private suspend fun ask(api: Navitia, url: String): String {
+        val p = Settings.now
+        if (!p.hasRelay) return call(url, header = api.header to if (api === Navitia.PRIM) p.primKey else p.sncfKey)
+        val body = call(api.viaRelay(p.relay, url), header = "X-Nova-Passe" to p.relayPass, relay = true)
+        if (!body.trimStart().startsWith("{")) throw RelayException("Le relais a renvoyé une page web. Vérifiez son adresse, ou le filtre anti-robots.")
+        return body
+    }
+
+    /** Un essai de chaque source, pour le bouton des réglages. */
+    suspend fun testRelay(): String = listOf("RATP" to Navitia.PRIM, "SNCF" to Navitia.SNCF).map { (name, api) ->
+        attempt { traffic(api) }.fold({ "$name : bon" }, { "$name : ${explain(it)}" })
+    }.joinToString("\n")
 
     /** La dernière version publiée sur GitHub, si elle est plus récente : son nom et l'adresse de l'APK. */
     suspend fun update(): Pair<String, String>? = Updates.newer(call(Updates.URL), BuildConfig.VERSION_NAME)

@@ -188,6 +188,13 @@ class CoreTest {
         assertEquals("B", r.line); assertEquals(Severity.BLOCKING, r.alerts.single().severity)
     }
 
+    @Test fun `le relais recoit la meme demande`() {
+        val r = "https://exemple.fr/transports.php"
+        assertEquals("$r?r=prim/line_reports/line_reports&count=200&forbidden_uris%5B%5D=physical_mode%3ABus", Navitia.PRIM.viaRelay(r, Navitia.PRIM.reportsUrl()))
+        assertTrue(Navitia.PRIM.viaRelay(r, Navitia.PRIM.planUrl(origin, origin, Instant.EPOCH)).startsWith("$r?r=prim/journeys&from="))
+        assertTrue(Navitia.SNCF.viaRelay(r, Navitia.SNCF.reportsUrl()).startsWith("$r?r=sncf/disruptions&count="))
+    }
+
     @Test fun `mises a jour`() {
         assertTrue(Updates.compare("v0.10.0", "0.9.9") > 0); assertTrue(Updates.compare("v0.2.0", "0.2.0-alpha") > 0); assertEquals(0, Updates.compare("v0.2.0-alpha", "0.2.0-alpha"))
         val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u2"}]}]"""

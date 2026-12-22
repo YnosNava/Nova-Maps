@@ -224,6 +224,10 @@ class Navitia(val source: String, private val root: String, private val reports:
         fun inIleDeFrance(p: LatLon) = p.lat in 48.12..49.24 && p.lon in 1.44..3.56
     }
 
+    /** La même demande, adressée au relais personnel qui garde les clés. Voir relais/transports.php. */
+    fun viaRelay(relay: String, url: String): String =
+        relay.trim() + "?r=" + (if (this === PRIM) "prim/" else "sncf/") + url.removePrefix("$root/").replaceFirst('?', '&')
+
     private fun lonlat(p: LatLon) = String.format(Locale.US, "%.6f;%.6f", p.lon, p.lat)
 
     fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false): String {
@@ -234,7 +238,7 @@ class Navitia(val source: String, private val root: String, private val reports:
     }
 
     fun reportsUrl(): String = if (this === PRIM) "$reports/line_reports?count=200&forbidden_uris%5B%5D=physical_mode%3ABus"
-        else "$reports/disruptions?count=60&since=${COMPACT.format(LocalDateTime.now(PARIS).minusHours(12))}"
+        else "$reports/disruptions?count=60&since=${COMPACT.format(LocalDateTime.now(PARIS).minusHours(12).truncatedTo(ChronoUnit.HOURS))}"
 
     private fun instant(s: String?): Instant? = s?.let { runCatching { LocalDateTime.parse(it, COMPACT).atZone(PARIS).toInstant() }.getOrNull() }
 

@@ -144,10 +144,10 @@ fun TrafficScreen(vm: NovaViewModel, prefs: Prefs) = Page("Info trafic", { vm.ba
     LaunchedEffect(Unit) { vm.loadTraffic() }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Section("RATP, RER, Transilien, tram")
-        if (prefs.primKey.isBlank()) KeyHint("La vue de toutes les lignes demande une clé gratuite d'Île-de-France Mobilités.") { vm.open(Screen.SETTINGS) }
+        if (!prefs.hasPrim) KeyHint("La vue de toutes les lignes demande votre relais, ou une clé gratuite d'Île-de-France Mobilités.") { vm.open(Screen.SETTINGS) }
         else Status(vm.idfTraffic, "Aucune perturbation signalée.") { list -> list.forEach { Report(it) } }
         Section("SNCF : TGV, Intercités, TER")
-        if (prefs.sncfKey.isBlank()) KeyHint("La liste des trains perturbés demande une clé gratuite de la SNCF.") { vm.open(Screen.SETTINGS) }
+        if (!prefs.hasSncf) KeyHint("La liste des trains perturbés demande votre relais, ou une clé gratuite de la SNCF.") { vm.open(Screen.SETTINGS) }
         else Status(vm.sncfTraffic, "Aucune perturbation signalée.") { list -> list.forEach { Report(it) } }
         Spacer(Modifier.height(16.dp))
         Body("Sans clé, les perturbations restent affichées sur vos trajets et dans les horaires de chaque arrêt.", color = Nova.Muted, size = 13.sp)
@@ -156,7 +156,7 @@ fun TrafficScreen(vm: NovaViewModel, prefs: Prefs) = Page("Info trafic", { vm.ba
 }
 
 @Composable
-private fun KeyHint(text: String, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().panel().padding(14.dp)) { Body(text); Spacer(Modifier.height(10.dp)); Action("Ajouter la clé", onClick = onClick) }
+private fun KeyHint(text: String, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().panel().padding(14.dp)) { Body(text); Spacer(Modifier.height(10.dp)); Action("Régler", onClick = onClick) }
 
 @Composable
 private fun Report(r: LineReport) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
@@ -199,10 +199,22 @@ fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.bac
         Body(if (always) "La position fonctionne même téléphone verrouillé." else "Pour lancer un trajet depuis la voiture, téléphone verrouillé, choisissez « Toujours autoriser ».", color = Nova.Muted, size = 14.sp)
         if (!always) { Spacer(Modifier.height(10.dp)); Action("Autoriser la position") { ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } }
 
-        Section("Clés d'API (facultatives)")
-        Body("Les horaires et les alertes marchent sans clé. Une clé ajoute la source officielle et la page Info trafic. Elle reste sur ce téléphone.", color = Nova.Muted, size = 14.sp)
+        Section("Relais (facultatif)")
+        Body("Votre serveur garde les clés de la RATP et de la SNCF. Il alimente la page Info trafic et les trajets. Sans lui, les horaires et les alertes marchent quand même.", color = Nova.Muted, size = 14.sp)
+        Spacer(Modifier.height(12.dp))
+        Field(prefs.relay, "https://…/transports.php") { v -> Settings.update { it.copy(relay = v.trim()) } }
+        Spacer(Modifier.height(8.dp))
+        Field(prefs.relayPass, "Mot de passe du relais", secret = true) { v -> Settings.update { it.copy(relayPass = v.trim()) } }
+        if (prefs.relay.isNotBlank() && !prefs.relay.startsWith("https://")) Body("L'adresse doit commencer par https://", Modifier.padding(top = 6.dp), color = Nova.Warn, size = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        Action("Essayer le relais", enabled = prefs.hasRelay) { vm.testRelay() }
+        if (vm.relayNote.isNotBlank()) Body(vm.relayNote, Modifier.padding(top = 8.dp), size = 14.sp)
+
+        if (!prefs.hasRelay) {
+        Section("Ou vos clés, sur ce téléphone")
         KeyField("Île-de-France Mobilités (RATP)", prefs.primKey, { uri.openUri(PRIM_URL) }) { k -> Settings.update { it.copy(primKey = k) } }
         KeyField("SNCF", prefs.sncfKey, { uri.openUri(SNCF_URL) }) { k -> Settings.update { it.copy(sncfKey = k) } }
+        }
 
         Section("À propos")
         Body("Nova-Auto ${BuildConfig.VERSION_NAME}. Logiciel libre (AGPL-3.0), sans pub ni pisteur.", size = 14.sp)

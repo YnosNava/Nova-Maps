@@ -19,10 +19,17 @@ data class Prefs(
     val options: RouteOptions = RouteOptions(),
     val primKey: String = "",
     val sncfKey: String = "",
+    /** Adresse et mot de passe du relais personnel ; il remplace les deux clés. */
+    val relay: String = "",
+    val relayPass: String = "",
     val home: Place? = null,
     val work: Place? = null,
     val recents: List<Place> = emptyList(),
-)
+) {
+    val hasRelay: Boolean get() = relay.startsWith("https://") && relayPass.isNotBlank()
+    val hasPrim: Boolean get() = hasRelay || primKey.isNotBlank()
+    val hasSncf: Boolean get() = hasRelay || sncfKey.isNotBlank()
+}
 
 /** Tout reste sur le téléphone : ni compte, ni sauvegarde dans un nuage. */
 object Settings {
@@ -42,6 +49,8 @@ object Settings {
             options = RouteOptions(flag("noToll", false), flag("noHighway", false), flag("noFerry", false)),
             primKey = store.getString("prim", "") ?: "",
             sncfKey = store.getString("sncf", "") ?: "",
+            relay = store.getString("relay", "") ?: "",
+            relayPass = store.getString("relayPass", "") ?: "",
             home = decode(store.getString("home", null)),
             work = decode(store.getString("work", null)),
             recents = store.getString("recents", "")!!.split('\n').mapNotNull(::decode),
@@ -56,7 +65,7 @@ object Settings {
         store.edit().apply {
             putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putString("fuel", p.fuel.name)
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
-            putString("prim", p.primKey); putString("sncf", p.sncfKey)
+            putString("prim", p.primKey); putString("sncf", p.sncfKey); putString("relay", p.relay); putString("relayPass", p.relayPass)
             putString("home", p.home?.let(::encode)); putString("work", p.work?.let(::encode))
             putString("recents", p.recents.joinToString("\n", transform = ::encode))
         }.apply()

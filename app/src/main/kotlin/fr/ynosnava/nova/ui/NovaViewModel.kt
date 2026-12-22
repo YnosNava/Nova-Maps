@@ -254,9 +254,14 @@ class NovaViewModel : ViewModel() {
 
     fun loadTraffic() {
         val p = Settings.now
-        if (p.primKey.isNotBlank()) viewModelScope.launch { idfTraffic = Load(idfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.PRIM, p.primKey) }.onSuccess { idfTraffic = Load(it) }.onFailure { idfTraffic = Load(error = Repository.explain(it)) } }
-        if (p.sncfKey.isNotBlank()) viewModelScope.launch { sncfTraffic = Load(sncfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.SNCF, p.sncfKey) }.onSuccess { sncfTraffic = Load(it) }.onFailure { sncfTraffic = Load(error = Repository.explain(it)) } }
+        if (p.hasPrim) viewModelScope.launch { idfTraffic = Load(idfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.PRIM) }.onSuccess { idfTraffic = Load(it) }.onFailure { idfTraffic = Load(error = Repository.explain(it)) } }
+        if (p.hasSncf) viewModelScope.launch { sncfTraffic = Load(sncfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.SNCF) }.onSuccess { sncfTraffic = Load(it) }.onFailure { sncfTraffic = Load(error = Repository.explain(it)) } }
     }
+
+    // --- Relais ---
+    var relayNote by mutableStateOf("")
+        private set
+    fun testRelay() { relayNote = "Essai…"; viewModelScope.launch { relayNote = Repository.testRelay() } }
 
     // --- Mise à jour ---
     var update by mutableStateOf<Pair<String, String>?>(null)

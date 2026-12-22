@@ -41,16 +41,28 @@ Comme pour fair-auto :
 
 GitHub compile, signe et joint l'APK. Sans ces secrets, l'APK est signé par une clé jetable : il s'installe, mais ne pourra pas être mis à jour sans désinstallation.
 
-## Clés d'API (facultatives)
+## Sources officielles (facultatif)
 
-Tout marche sans clé. Une clé, à coller dans les réglages, ajoute la source officielle et la page *Info trafic* :
+Tout marche sans clé. Les API officielles ajoutent la page *Info trafic* et leurs propres trajets.
+
+**Avec un serveur** (Apache et PHP 8.1 ou plus) : les clés restent chez lui, l'appli ne connaît que son adresse et un mot de passe.
+
+```
+git clone https://github.com/YnosNava/Nova-Maps && cd Nova-Maps
+bash relais/installer.sh <dossier web> <adresse publique de transports.php>
+```
+
+Puis *Réglages → Relais* dans l'appli.
+
+**Sans serveur** : collez les clés dans les réglages.
+
+Où les obtenir :
 
 | Réseau | Où l'obtenir |
 | --- | --- |
 | RATP, RER, Transilien, bus d'Île-de-France | [PRIM, Île-de-France Mobilités](https://prim.iledefrance-mobilites.fr) |
 | TGV, Intercités, TER | [API SNCF](https://numerique.sncf.com/startup/api/token-developpeur/) |
 
-Les clés restent sur le téléphone.
 
 ## Limites connues
 
@@ -76,6 +88,7 @@ Ces services voient les positions nécessaires à leurs réponses. Valhalla, Pho
 
 - `core` : itinéraires, guidage, transports. Du Kotlin pur, testé, sans Android ; il servira au futur site.
 - `app` : l'application, téléphone (`ui`) et voiture (`car`).
+- `relais` : la page PHP qui garde les clés d'API sur votre serveur.
 - `outils/tour.sh` : parcourt toute l'appli sur un émulateur, avec un petit hôte voiture qui parle le même protocole que fair-auto. À lancer depuis l'onglet *Actions*.
 
 ```
