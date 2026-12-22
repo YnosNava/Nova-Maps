@@ -62,6 +62,6 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     androidTestImplementation(libs.test.runner)
+    androidTestImplementation(libs.test.core)
     androidTestImplementation(libs.test.ext)
-    androidTestImplementation(libs.car.app.testing)
 }

@@ -35,7 +35,6 @@ jobs:
       - name: Déposer les captures
         if: always() && github.ref == 'refs/heads/atelier'
         run: |
-          git push origin --delete sonde || true
           mv captures /tmp/captures; git checkout -q --orphan captures; git rm -rfq . ; rm -rf ./*
           cp -r /tmp/captures .; git add -f captures
           git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm captures; git push -qf origin captures
