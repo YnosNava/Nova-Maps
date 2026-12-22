@@ -55,6 +55,16 @@ class TourTest {
             assertTrue(Settings.now.range(Fuel.GPL).level(1.2) == PriceLevel.LOW && Settings.now.range(Fuel.E10) == Fuel.E10.range)
             ui { Settings.init(act) }; assertTrue("seuil gardé", Settings.now.range(Fuel.GPL) == PriceRange(1.3, 1.5))
             ui { Settings.update { it.copy(ranges = emptyMap()) } }
+            // La boussole : carte de travers, puis nord, puis notre orientation, puis nord.
+            val map = NovaMapDebug.last!!
+            fun bearing() = map.map!!.cameraPosition.bearing
+            ui { map.follow(true) }; Thread.sleep(1500)
+            ui { map.follow(false); map.map!!.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(60.0)) }; Thread.sleep(800); shot("01k-boussole-travers")
+            ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1 && !map.headingUp) }
+            ui { map.toggleOrientation(); map.setHeading(120.0) }; Thread.sleep(1500)
+            ui { map.setHeading(120.0); assertTrue("orientée : ${bearing()}", map.headingUp && map.following && kotlin.math.abs(Compass.turn(120.0, bearing())) < 1) }
+            Thread.sleep(1500); shot("01l-boussole-orientee"); ui { android.util.Log.i("Nova", "boussole : ${bearing()}") }
+            ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("retour au nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1) }
             // Les calques : lignes ferrées, sans carburants, puis la photo aérienne.
             ui { Settings.update { it.copy(showFuel = false, showRails = true) }; NovaMapDebug.last?.center(LatLon(48.8566, 2.3522), 12.0) }
             until("lignes") { vm.tracks.size > 500 }; assertTrue("RER, métro et tram", vm.tracks.map { it.label }.toSet().containsAll(listOf("A", "14", "T3a", "J")))

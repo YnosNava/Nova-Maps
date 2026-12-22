@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -255,8 +256,33 @@ object Repository {
         attempt { traffic(api) }.fold({ "$name : bon" }, { "$name : ${explain(it)}" })
     }.joinToString("\n")
 
-    /** La dernière version publiée sur GitHub, si elle est plus récente : son nom et l'adresse de l'APK. */
-    suspend fun update(): Pair<String, String>? = Updates.newer(call(Updates.URL), BuildConfig.VERSION_NAME)
+    /** La dernière version publiée sur GitHub, si elle est plus récente. */
+    suspend fun update(): Release? = try { Updates.newer(call(Updates.URL), BuildConfig.VERSION_NAME) } catch (e: ApiException) {
+        // Sans compte, GitHub n'accepte que quelques dizaines de demandes par heure et par réseau.
+        throw if (e.code == 403 || e.code == 429) IOException("GitHub limite les demandes depuis ce réseau. Réessayez dans une heure.") else e
+    }
+
+    /** Télécharge un APK et compare son empreinte à celle qu'annonce GitHub. Un fichier déjà bon n'est pas repris. */
+    suspend fun download(r: Release, to: File, onProgress: (Float) -> Unit) = withContext(Dispatchers.IO) {
+        fun print(f: File): String {
+            val d = java.security.MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { i -> val b = ByteArray(1 shl 16); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }
+            return d.digest().joinToString("") { "%02x".format(it) }
+        }
+        val expected = r.sha256 ?: throw IOException("Cette version n'a pas d'empreinte : je ne peux pas la vérifier.")
+        if (to.exists() && print(to) == expected) return@withContext
+        // Vingt mégaoctets sur un réseau lent dépassent la durée permise aux autres appels.
+        val slow = http.newBuilder().callTimeout(0, TimeUnit.SECONDS).build()
+        slow.newCall(Request.Builder().url(r.url).build()).execute().use { res ->
+            if (!res.isSuccessful) throw ApiException(res.code, "${res.request.url.host} : erreur ${res.code}")
+            val total = maxOf(r.size, 1); var done = 0L; var told = 0L
+            to.outputStream().use { o -> res.body.byteStream().use { i ->
+                val b = ByteArray(1 shl 16)
+                while (true) { ensureActive(); val n = i.read(b); if (n < 0) break; o.write(b, 0, n); done += n; if (done - told > total / 100) { told = done; onProgress((done.toFloat() / total).coerceAtMost(1f)) } }
+            } }
+        }
+        if (print(to) != expected) { to.delete(); throw IOException("Le fichier reçu est abîmé. Réessayez.") }
+    }
 
     /** Comme runCatching, sans avaler l'annulation d'une coroutine. */
     suspend fun <T> attempt(block: suspend () -> T): Result<T> = try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }

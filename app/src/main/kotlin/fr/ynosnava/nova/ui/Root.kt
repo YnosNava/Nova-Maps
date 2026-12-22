@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -52,7 +53,11 @@ fun NovaRoot(vm: NovaViewModel) {
     var following by remember { mutableStateOf(true) }
     var center by remember { mutableStateOf<LatLon?>(null) }
     var zoom by remember { mutableDoubleStateOf(10.0) }
+    val bearing = remember { mutableDoubleStateOf(0.0) }
+    var headingUp by remember { mutableStateOf(false) }
     DisposableEffect(map) {
+        map.onBearing = { bearing.doubleValue = it }
+        map.onOrient = { headingUp = it }
         map.onFollowChange = { following = it }
         map.onLongPress = { if (NavSession.state.value == null) vm.pick(it) }
         map.onGesture = { if (vm.screen == Screen.RESULTS) vm.mapMoved = true }
@@ -62,6 +67,11 @@ fun NovaRoot(vm: NovaViewModel) {
         }
         map.onIdle = { at, z -> center = at; zoom = z }
         onDispose { map.destroy() }
+    }
+    // Le capteur ne tourne que carte orientée, hors trajet, appli à l'écran.
+    androidx.lifecycle.compose.LifecycleStartEffect(headingUp && nav == null) {
+        val h = if (headingUp && nav == null) fr.ynosnava.nova.nav.Heading(context) { map.setHeading(it) }.also { it.start() } else null
+        onStopOrDispose { h?.stop() }
     }
     LaunchedEffect(night, prefs.satellite) { map.setLook(night, prefs.satellite) }
     LaunchedEffect(prefs.showRails) { while (prefs.showRails && vm.tracks.isEmpty()) { vm.loadRails(); kotlinx.coroutines.delay(60_000) } }
@@ -135,7 +145,7 @@ fun NovaRoot(vm: NovaViewModel) {
             vm.screen == Screen.PLAN -> PlanScreen(vm, prefs)
             vm.screen == Screen.JOURNEY -> JourneyScreen(vm)
             vm.screen == Screen.RESULTS -> ResultsScreen(vm) { map.area(with(density) { 130.dp.toPx() }, map.view.height * .58f)?.let(vm::searchHere) }
-            vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, onRecenter = { map.follow(true) })
+            vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, compass = { CompassButton({ bearing.doubleValue }, headingUp) { map.toggleOrientation() } }, onRecenter = { map.follow(true) })
         }
         if (s == null) when (vm.screen) {
             Screen.SEARCH -> SearchScreen(vm, prefs)
@@ -153,11 +163,14 @@ fun NovaRoot(vm: NovaViewModel) {
 fun NovaViewModel.pickStation(s: Station) = go(Place("Station ${s.city}", s.address, s.at))
 
 @Composable
-private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, limit: Int, zone: Boolean, center: LatLon?, onRecenter: () -> Unit) {
+private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, limit: Int, zone: Boolean, center: LatLon?, compass: @Composable () -> Unit, onRecenter: () -> Unit) {
     val prefs by Settings.prefs.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
-        Row(Modifier.fillMaxWidth().height(56.dp).panel(Nova.Signal.copy(alpha = .35f)).clickable { vm.searchFor(Target.TO) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-            Body("Où allez-vous ?", Modifier.weight(1f), color = Nova.Muted, size = 17.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(56.dp).panel(Nova.LineStrong).clickable { vm.settings(Tab.GENERAL) }.semantics { contentDescription = "Réglages" }, contentAlignment = Alignment.Center) { Gear() }
+            Row(Modifier.weight(1f).height(56.dp).panel(Nova.Signal.copy(alpha = .35f)).clickable { vm.searchFor(Target.TO) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+                Body("Où allez-vous ?", Modifier.weight(1f), color = Nova.Muted, size = 17.sp)
+            }
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -165,9 +178,17 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
             Shortcut("Travail") { prefs.work?.let(vm::go) ?: vm.searchFor(Target.WORK) }
             Shortcut("Horaires") { vm.around(center) }
             Shortcut("Trafic") { vm.open(Screen.TRAFFIC) }
-            Shortcut("Réglages") { vm.settings(Tab.GENERAL) }
+        }
+        val news by fr.ynosnava.nova.data.Updater.state.collectAsStateWithLifecycle()
+        (news as? fr.ynosnava.nova.data.Updater.State.Available)?.let { n ->
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth().panel(Nova.Signal).clickable { vm.settings(Tab.GENERAL) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Body("Nouvelle version ${n.release.tag.removePrefix("v")}", Modifier.weight(1f), weight = FontWeight.Medium, lines = 1); Mono("Voir", color = Nova.Signal, size = 14.sp)
+            }
         }
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.align(Alignment.End)) { compass() }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); if (prefs.showRails && vm.railNote.isNotBlank()) Body(vm.railNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap" + if (prefs.satellite) " · IGN" else "", if (prefs.satellite) Modifier.clip(RoundedCornerShape(6.dp)).background(Nova.Void.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp) else Modifier, color = if (prefs.satellite) Nova.Ink else Nova.Muted, size = 10.sp) }
@@ -179,6 +200,30 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
             }
         }
     }
+}
+
+/** La boussole : l'aiguille rouge montre toujours le nord. Bord cyan quand la carte tourne avec vous. */
+@Composable
+fun CompassButton(bearing: () -> Double, headingUp: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.size(52.dp).clip(CircleShape).background(Nova.Panel.copy(alpha = .97f)).border(if (headingUp) 2.dp else 1.dp, if (headingUp) Nova.Signal else Nova.LineStrong, CircleShape).clickable(onClick = onClick)
+            .semantics { contentDescription = if (headingUp) "Boussole : la carte suit votre orientation. Toucher pour le nord en haut" else "Boussole : nord en haut. Toucher pour suivre votre orientation" },
+        contentAlignment = Alignment.Center,
+    ) {
+        androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
+            val c = size.width / 2; val u = size.width / 34f
+            fun half(tip: Float) = androidx.compose.ui.graphics.Path().apply { moveTo(c, tip); lineTo(c + 5.5f * u, c); lineTo(c - 5.5f * u, c); close() }
+            rotate(-bearing().toFloat()) { drawPath(half(2 * u), Nova.Offline); drawPath(half(size.height - 2 * u), Color(0xFF7C8099)); drawCircle(Nova.Panel, 2f * u) }
+        }
+    }
+}
+
+@Composable
+private fun Gear() = androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
+    val u = size.width / 24f; val c = androidx.compose.ui.geometry.Offset(12 * u, 12 * u)
+    val pen = androidx.compose.ui.graphics.drawscope.Stroke(2f * u)
+    for (i in 0 until 8) rotate(i * 45f) { drawLine(Nova.Ink, androidx.compose.ui.geometry.Offset(12 * u, 1.8f * u), androidx.compose.ui.geometry.Offset(12 * u, 5f * u), 3.6f * u, androidx.compose.ui.graphics.StrokeCap.Round) }
+    drawCircle(Nova.Ink, 6.6f * u, c, style = pen); drawCircle(Nova.Ink, 2.4f * u, c, style = pen)
 }
 
 /** Ce que montre la carte : le fond, puis ce qu'on pose dessus. */

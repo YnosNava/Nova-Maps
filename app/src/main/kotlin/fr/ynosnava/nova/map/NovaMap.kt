@@ -68,6 +68,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     var onMarker: (String) -> Unit = {}
     /** L'utilisateur a bougé la carte lui-même. */
     var onGesture: () -> Unit = {}
+    var onBearing: ((Double) -> Unit)? = null
     var onLongPress: (LatLon) -> Unit = {}
     var onIdle: (LatLon, Double) -> Unit = { _, _ -> }
 
@@ -92,6 +93,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             m.uiSettings.isCompassEnabled = false
             m.setMaxPitchPreference(60.0)
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { follow(false); onGesture() } }
+            m.addOnCameraMoveListener { onBearing?.invoke(m.cameraPosition.bearing) }
             m.addOnCameraIdleListener { m.cameraPosition.target?.let { onIdle(LatLon(it.latitude, it.longitude), m.cameraPosition.zoom) } }
             m.addOnMapLongClickListener { onLongPress(LatLon(it.latitude, it.longitude)); true }
             m.addOnMapClickListener { p ->
@@ -285,14 +287,47 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         if (value) pose?.let { place(it, true) }
     }
 
+    /** Vrai : la carte tourne avec vous. Faux : le nord reste en haut. */
+    var headingUp = false
+        private set
+    var onOrient: (Boolean) -> Unit = {}
+    private var live: Double? = null
+
+    private fun turn(heading: Boolean) { headingUp = heading; if (!heading) live = null; onOrient(heading) }
+
+    /** Un toucher sur la boussole. Une carte tournée à la main revient d'abord au nord. */
+    fun toggleOrientation() {
+        val m = map ?: return
+        val skewed = kotlin.math.abs(Compass.turn(0.0, m.cameraPosition.bearing)) > 1
+        turn(!(headingUp || skewed))
+        if (headingUp && !following) follow(true)
+        val p = pose
+        if (p != null) pose = aim(p.at, p.bearing, p.zoom)
+        if (following) pose?.let { place(it, true) }
+        else { animator?.cancel(); m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400) }
+    }
+
+    /** L'orientation du téléphone ; elle ne sert qu'hors trajet. */
+    fun setHeading(deg: Double) {
+        if (!headingUp || navigating) return
+        live = deg
+        val m = map ?: return
+        // Une animation en cours lira la nouvelle valeur toute seule.
+        if (following && animator?.isRunning != true && style != null) m.moveCamera(CameraUpdateFactory.bearingTo(deg))
+    }
+
+    private fun aim(at: LatLon, b: Double, zoom: Double) = Pose(at, b, if (!headingUp) 0.0 else if (navigating) b else live ?: b, zoom, if (navigating && headingUp) 52.0 else 0.0)
+
     /** Déplace la flèche (ou le point) et, si on la suit, la caméra avec elle, dans un même mouvement. */
     fun moveTo(at: LatLon, bearing: Double?, speed: Double, navigation: Boolean) {
         val changed = navigation != navigating
         navigating = navigation
+        // Un trajet s'ouvre dans le sens de la marche, et se referme nord en haut.
+        if (changed) turn(navigation)
         val b = bearing ?: pose?.bearing ?: 0.0
         val z = when { !navigation -> 15.5; speed > 27 -> 15.2; speed > 16 -> 16.0; speed > 8 -> 16.8; else -> 17.4 }
         pose.let { old ->
-            val next = Pose(at, b, if (navigation) b else 0.0, if (carScreen) z - 0.6 else z, if (navigation) 52.0 else 0.0)
+            val next = aim(at, b, if (carScreen) z - 0.6 else z)
             pose = next
             place(next, !changed && old != null && distance(old.at, at) < 400, old)
         }
@@ -300,7 +335,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     private fun padding(): DoubleArray {
         val h = view.height.toDouble(); val w = view.width.toDouble()
-        return when { !navigating -> doubleArrayOf(0.0, 0.0, 0.0, 0.0); carScreen -> doubleArrayOf(w * 0.28, h * 0.42, 0.0, 0.0); else -> doubleArrayOf(0.0, h * 0.45, 0.0, 0.0) }
+        return when { !navigating || !headingUp -> doubleArrayOf(0.0, 0.0, 0.0, 0.0); carScreen -> doubleArrayOf(w * 0.28, h * 0.42, 0.0, 0.0); else -> doubleArrayOf(0.0, h * 0.45, 0.0, 0.0) }
     }
 
     private fun place(to: Pose, smooth: Boolean, from: Pose? = null) {
@@ -311,13 +346,13 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         val pad = padding()
         fun frame(p: LatLon, bearing: Double, cam: Double, zoom: Double, tilt: Double) {
             source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", bearing) })
-            if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(cam).zoom(zoom).tilt(tilt).padding(pad).build()))
+            if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(if (headingUp && !navigating) live ?: cam else cam).zoom(zoom).tilt(tilt).padding(pad).build()))
         }
         if (!smooth) { frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }
         val start = from ?: to
         val camera = m.cameraPosition
         val cam0 = camera.bearing; val zoom0 = camera.zoom; val tilt0 = camera.tilt
-        fun turn(a: Double, b: Double, t: Double): Double { val d = ((b - a) % 360 + 540) % 360 - 180; return (a + d * t + 360) % 360 }
+        fun mid(a: Double, b: Double, t: Double) = (a + Compass.turn(a, b) * t + 360) % 360
         animator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 950; interpolator = LinearInterpolator()
             var last = 0L
@@ -328,7 +363,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 if (t < 1 && now - last < 30_000_000) return@addUpdateListener
                 last = now
                 val p = LatLon(start.at.lat + (to.at.lat - start.at.lat) * t, start.at.lon + (to.at.lon - start.at.lon) * t)
-                frame(p, turn(start.bearing, to.bearing, t), turn(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
+                frame(p, mid(start.bearing, to.bearing, t), mid(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
             }
             start()
         }

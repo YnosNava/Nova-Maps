@@ -47,6 +47,8 @@ object LocationSource : LocationListener {
         }
     }
 
+    fun usedBy(user: String) = user in users
+
     fun stop(user: String) {
         users -= user
         if (users.isEmpty() && running) { running = false; manager.removeUpdates(this) }

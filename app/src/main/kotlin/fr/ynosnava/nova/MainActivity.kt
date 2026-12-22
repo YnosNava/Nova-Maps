@@ -11,6 +11,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import fr.ynosnava.nova.core.LatLon
+import fr.ynosnava.nova.data.Updater
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.ui.NovaRoot
 import fr.ynosnava.nova.ui.NovaTheme
@@ -48,6 +49,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); LocationSource.start("phone") }
+    override fun onStart() { super.onStart(); LocationSource.start("phone"); Updater.resume(); Updater.checkQuietly() }
     override fun onStop() { LocationSource.stop("phone"); super.onStop() }
 }

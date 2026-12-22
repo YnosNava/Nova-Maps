@@ -39,6 +39,15 @@ class CoreTest {
     private val route get() = Valhalla.parseRoutes(routeJson(), TravelMode.CAR).single()
     private fun fix(along: Double, speed: Double = 30.0, side: Double = 0.0, t: Long = 0) = Fix(offset(route.path.pointAt(along), side, 90.0), speed, route.path.bearingAt(along), 5.0, t)
 
+    @Test fun boussole() {
+        // À plat, le haut vers l'est : x du téléphone pointe au sud, y à l'est, z au ciel.
+        val flat = floatArrayOf(0f, 1f, 0f, -1f, 0f, 0f, 0f, 0f, 1f)
+        assertEquals(90.0, Compass.heading(flat, 0)!!, .01); assertEquals(180.0, Compass.heading(flat, 1)!!, .01); assertEquals(0.0, Compass.heading(flat, 3)!!, .01)
+        // Debout, le dos vers le nord : x à l'est, y au ciel, z au sud.
+        assertEquals(0.0, Compass.heading(floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 1f, 0f), 0)!!, .01)
+        assertEquals(-20.0, Compass.turn(10.0, 350.0), .01); assertEquals(0.0, Compass.smooth(350.0, 10.0, .5), .01)
+    }
+
     @Test fun lignesFerrees() {
         fun f(mode: String, name: String, color: String, geo: String) = """{"type":"Feature","geometry":$geo,"properties":{"mode":"$mode","res_com":"$name","colourweb_hexa":$color}}"""
         val line = """{"type":"LineString","coordinates":[[2.30,48.80],[2.31,48.81],[2.32,48.82]]}"""
@@ -240,8 +249,9 @@ class CoreTest {
 
     @Test fun `mises a jour`() {
         assertTrue(Updates.compare("v0.10.0", "0.9.9") > 0); assertTrue(Updates.compare("v0.2.0", "0.2.0-alpha") > 0); assertEquals(0, Updates.compare("v0.2.0-alpha", "0.2.0-alpha"))
-        val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u2"}]}]"""
-        assertEquals("v0.2.0-alpha" to "u2", Updates.newer(body, "0.1.0-alpha")); assertNull(Updates.newer(body, "0.2.0-alpha"))
+        val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u2","size":42,"digest":"sha256:ab"}],"body":"**Nova**\r\n## Nouveautés\r\n- Un `point`\r\n## Installation\r\nRien\r\n## À savoir\r\nFin"}]"""
+        val r = Updates.newer(body, "0.1.0-alpha")!!; assertEquals(42L, r.size); assertEquals("ab", r.sha256); assertEquals("Nova\nNouveautés\n• Un point\nÀ savoir\nFin", r.notes)
+        assertEquals("u2", Updates.newer(body, "0.1.0-alpha")!!.url); assertNull(Updates.newer(body, "0.2.0-alpha"))
     }
 
     @Test fun `le style de carte est un JSON complet`() {

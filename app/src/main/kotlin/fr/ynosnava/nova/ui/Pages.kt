@@ -35,10 +35,12 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.ynosnava.nova.BuildConfig
 import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Prefs
 import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.data.Updater
 import fr.ynosnava.nova.data.Theme
 import fr.ynosnava.nova.nav.LocationSource
 import java.time.Duration
@@ -198,9 +200,40 @@ private fun <T> Choice(title: String, detail: String, options: List<Pair<T, Stri
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((v, label) in options) Chip(label, v == value) { onChange(v) } }
 }
 
+/** Tout se passe ici : chercher, télécharger, installer. */
+@Composable
+private fun UpdateBlock() {
+    val state by Updater.state.collectAsStateWithLifecycle()
+    fun mo(b: Long) = String.format(java.util.Locale.FRANCE, "%.0f Mo", b / 1e6)
+    @Composable fun title(r: Release) { Body("Nova-Maps ${r.tag.removePrefix("v")}", size = 17.sp, weight = FontWeight.SemiBold); Spacer(Modifier.height(8.dp)) }
+    when (val s = state) {
+        Updater.State.Idle -> Action("Chercher une mise à jour") { Updater.check() }
+        Updater.State.Checking -> Action("Recherche…", enabled = false) {}
+        Updater.State.Latest -> { Action("Chercher une mise à jour") { Updater.check() }; Body("Vous avez la dernière version.", Modifier.padding(top = 8.dp), color = Nova.Online, size = 13.sp) }
+        is Updater.State.Available -> {
+            title(s.release)
+            Action("Installer (${mo(s.release.size)})", Modifier.fillMaxWidth(), filled = true) { Updater.download(s.release) }
+            if (s.release.notes.isNotBlank()) { Spacer(Modifier.height(12.dp)); Body(s.release.notes, color = Nova.Muted, size = 13.sp) }
+        }
+        is Updater.State.Downloading -> {
+            title(s.release)
+            Body("Téléchargement : ${(s.progress * 100).toInt()} %", color = Nova.Muted, size = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(Nova.Button).background(Nova.Raised)) { Box(Modifier.fillMaxWidth(s.progress).fillMaxHeight().background(Nova.Signal)) }
+        }
+        is Updater.State.Ready -> { title(s.release); Action("Installer", Modifier.fillMaxWidth(), filled = true) { Updater.install() }; if (s.note.isNotBlank()) Body(s.note, Modifier.padding(top = 8.dp), color = Nova.Warn, size = 13.sp) }
+        is Updater.State.Installing -> { title(s.release); Body("Installation… L'application va se fermer : rouvrez-la ensuite.", color = Nova.Muted, size = 13.sp) }
+        is Updater.State.Failed -> { s.release?.let { title(it) }; Action("Réessayer") { s.release?.let(Updater::download) ?: Updater.check() }; Body(s.message, Modifier.padding(top = 8.dp), color = Nova.Offline, size = 13.sp) }
+    }
+}
+
 @Composable
 private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         val uri = LocalUriHandler.current
+        // Une nouvelle version passe devant tout le reste.
+        val news by Updater.state.collectAsStateWithLifecycle()
+        val fresh = news !is Updater.State.Idle && news !is Updater.State.Latest && news !is Updater.State.Checking
+        if (fresh) { Section("Mise à jour"); UpdateBlock() }
         Section("Lieux")
         PlaceSetting("Maison", prefs.home) { vm.searchFor(Target.HOME) }
         PlaceSetting("Travail", prefs.work) { vm.searchFor(Target.WORK) }
@@ -216,10 +249,9 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         Section("À propos")
         Body("Nova-Maps ${BuildConfig.VERSION_NAME}. Logiciel libre (AGPL-3.0), sans pub ni pisteur.", size = 14.sp)
         Spacer(Modifier.height(10.dp))
-        val found = vm.update
-        Action(if (found != null) "Télécharger ${found.first}" else "Chercher une mise à jour", filled = found != null) { if (found != null) uri.openUri(found.second) else vm.checkUpdate() }
-        if (vm.updateNote.isNotBlank()) Body(vm.updateNote, Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
-        Spacer(Modifier.height(6.dp))
+        if (!fresh) UpdateBlock()
+        Toggle("Chercher à l'ouverture", "Demande à GitHub s'il existe une version plus récente, au plus deux fois par jour. Rien ne s'installe sans vous.", prefs.autoUpdate) { v -> Settings.update { it.copy(autoUpdate = v) } }
+        Spacer(Modifier.height(10.dp))
         Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
