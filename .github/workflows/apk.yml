@@ -36,16 +36,16 @@ jobs:
         run: |
           case "$GITHUB_REF" in refs/tags/v*) name="${GITHUB_REF_NAME#v}" ;; *) name="0.0.0-essai" ;; esac
           ./gradlew :core:test :app:assembleRelease -PnovaVersionName="$name" -PnovaVersionCode=$((1000 + GITHUB_RUN_NUMBER))
-          cp app/build/outputs/apk/release/app-release.apk nova-auto.apk
+          cp app/build/outputs/apk/release/app-release.apk nova-maps.apk
       - uses: actions/upload-artifact@v4
-        with: { name: nova-auto, path: nova-auto.apk }
+        with: { name: nova-maps, path: nova-maps.apk }
       - name: Publier la version
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |
           # Étiquette posée depuis la page « Releases » : la version existe déjà, on y joint l'APK.
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" nova-auto.apk --clobber
+            gh release upload "$GITHUB_REF_NAME" nova-maps.apk --clobber
           else
-            gh release create "$GITHUB_REF_NAME" nova-auto.apk --verify-tag --prerelease --title "Nova-Auto $GITHUB_REF_NAME" --notes-file NOTES.md
+            gh release create "$GITHUB_REF_NAME" nova-maps.apk --verify-tag --prerelease --title "Nova-Maps $GITHUB_REF_NAME" --notes-file NOTES.md
           fi

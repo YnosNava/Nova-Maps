@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 enum class Screen { MAP, SEARCH, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
+enum class Tab(val label: String) { GENERAL("Général"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
 enum class Target { FROM, TO, HOME, WORK }
 
 class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)
@@ -30,10 +31,16 @@ class NovaViewModel : ViewModel() {
     fun back(): Boolean {
         val previous = stack.removeLastOrNull() ?: return false
         if (screen == Screen.PLAN) clearPlan()
+        val settings = screen == Screen.SETTINGS
         screen = previous
+        // De retour des options : le trajet affiché doit les suivre.
+        if (settings && previous == Screen.PLAN) refresh()
         return true
     }
     fun home() { stack.clear(); clearPlan(); screen = Screen.MAP }
+
+    var tab by mutableStateOf(Tab.GENERAL)
+    fun settings(t: Tab) { tab = t; open(Screen.SETTINGS) }
 
     // --- Recherche ---
     var target by mutableStateOf(Target.TO)
@@ -95,6 +102,7 @@ class NovaViewModel : ViewModel() {
     fun moved(at: LatLon) { if (screen == Screen.PLAN && from == null && plannedFrom?.let { distance(it, at) > 1000 } == true) refresh() }
 
     fun go(p: Place) {
+        if (to == null) mode = Settings.now.mode
         to = p
         Settings.remember(p)
         if (screen != Screen.PLAN) open(Screen.PLAN)
@@ -145,11 +153,23 @@ class NovaViewModel : ViewModel() {
     }
 
     private suspend fun loadJourneys(a: LatLon, b: LatLon) {
-        if (journeys.value != null) return
-        journeys = Load(busy = true)
+        if (journeys.value != null && !journeys.busy) return
+        journeys = Load(journeys.value, busy = true)
         Repository.attempt { Repository.journeys(a, b, time ?: Instant.now(), arriveBy, withBike) }
-            .onSuccess { list -> journeys = Load(list); list.firstOrNull { !it.blocked }?.let { durations[TravelMode.TRANSIT] = it.duration.seconds.toDouble() } }
+            .onSuccess { found -> val list = applySwaps(found); journeys = Load(list); list.firstOrNull { !it.blocked }?.let { durations[TravelMode.TRANSIT] = it.duration.seconds.toDouble() } }
             .onFailure { journeys = Load(error = Repository.explain(it)) }
+    }
+
+    /** Les trajets s'affichent d'abord tels quels, puis se remplacent un à un. */
+    private suspend fun applySwaps(found: List<Journey>): List<Journey> {
+        val rules = Settings.now.swaps
+        if (!rules.active || found.isEmpty()) return found
+        val list = found.toMutableList()
+        journeys = Load(found, busy = true)
+        for (i in list.indices) { list[i] = Repository.autoReplace(list[i], rules); journeys = Load(list.toList(), busy = true) }
+        // Deux bus voisins remplacés par le même vélo donnent le même trajet.
+        return list.distinctBy { j -> j.legs.map { Triple(it.kind, it.line, if (it.kind.street) null else it.start) } }
+            .sortedWith(compareBy<Journey> { it.blocked }.thenBy { it.end }.thenBy { it.duration })
     }
 
     fun start() {
@@ -167,7 +187,7 @@ class NovaViewModel : ViewModel() {
         private set
     var editError by mutableStateOf<String?>(null)
 
-    fun openJourney(j: Journey) { journey = j; original = j; editError = null; open(Screen.JOURNEY) }
+    fun openJourney(j: Journey) { journey = j; original = j.before ?: j; editError = null; open(Screen.JOURNEY) }
     fun restore() { journey = original; editError = null }
 
     fun replace(index: Int, by: LegKind) {

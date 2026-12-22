@@ -3,6 +3,15 @@ package fr.ynosnava.nova.core
 import java.time.Duration
 import java.time.Instant
 
+/**
+ * Les remplacements voulus d'office. [swaps] : le bus par le vélo, le tram par la marche…
+ * [longWalk] : au-delà de tant de minutes à pied, prendre le vélo (0 = jamais).
+ * [limit] : ne rien remplacer si l'étape nouvelle dépasse tant de minutes.
+ */
+data class SwapRules(val swaps: Map<LegKind, LegKind> = emptyMap(), val longWalk: Int = 0, val limit: Int = 30) {
+    val active: Boolean get() = swaps.isNotEmpty() || longWalk > 0
+}
+
 /** Remplace un morceau de trajet (bus → vélo, marche → bus…) et recale les horaires. */
 object JourneyEditor {
     /**
@@ -16,6 +25,31 @@ object JourneyEditor {
         if (a > 0 && journey.legs[a - 1].kind.street) a--
         if (b < journey.legs.lastIndex && journey.legs[b + 1].kind.street) b++
         return a..b
+    }
+
+    /**
+     * Le prochain bloc à remplacer d'office à partir de l'étape [from]. Deux bus qui se suivent
+     * forment un seul bloc : on ne descend pas de vélo entre les deux.
+     */
+    fun nextSwap(journey: Journey, rules: SwapRules, from: Int): Pair<IntRange, LegKind>? {
+        val legs = journey.legs
+        fun target(i: Int) = legs.getOrNull(i)?.let { rules.swaps[it.kind] }
+        for (i in from..legs.lastIndex) {
+            val to = target(i)
+            if (to != null) {
+                val a = if (i > from && legs[i - 1].kind.street) i - 1 else i
+                var b = i
+                while (true) {
+                    if (target(b + 1) == to) b++
+                    else if (legs.getOrNull(b + 1)?.kind?.street == true) { b++; if (target(b + 1) == to) b++ else break }
+                    else break
+                }
+                return a..b to to
+            }
+            // Cette marche partira avec le bloc suivant s'il est remplacé.
+            if (rules.longWalk > 0 && legs[i].kind == LegKind.WALK && legs[i].duration.toMinutes() >= rules.longWalk && target(i + 1) == null) return i..i to LegKind.BIKE
+        }
+        return null
     }
 
     /** [missed] est l'étape dont le départ est manqué : tout ce qui suit est à recalculer. */

@@ -147,6 +147,21 @@ class CoreTest {
         assertEquals(4..4, JourneyEditor.span(trip, 4))
     }
 
+    @Test fun `remplacements d'office`() {
+        val rules = SwapRules(mapOf(LegKind.BUS to LegKind.BIKE))
+        assertEquals(2..4 to LegKind.BIKE, JourneyEditor.nextSwap(trip, rules, 0))
+        assertNull(JourneyEditor.nextSwap(trip, rules, 5)); assertNull(JourneyEditor.nextSwap(trip, SwapRules(), 0))
+        val two = Journey(listOf(leg(LegKind.WALK, 0, 5), leg(LegKind.BUS, 5, 10), leg(LegKind.WALK, 10, 12), leg(LegKind.BUS, 15, 20), leg(LegKind.BUS, 21, 25), leg(LegKind.RER, 30, 40)), "t")
+        assertEquals(0..4 to LegKind.BIKE, JourneyEditor.nextSwap(two, rules, 0))
+        assertEquals(0..0 to LegKind.BIKE, JourneyEditor.nextSwap(trip, SwapRules(longWalk = 10), 0))
+        assertNull(JourneyEditor.nextSwap(trip, SwapRules(longWalk = 11), 0))
+        // Un trajet tout en bus devient une seule étape.
+        val all = Journey(listOf(leg(LegKind.WALK, 0, 5), leg(LegKind.BUS, 5, 10)), "t")
+        val r = JourneyEditor.replace(all, JourneyEditor.nextSwap(all, rules, 0)!!.first, listOf(bike(12)))
+        assertNull(r.missed); assertEquals(1, r.journey.legs.size)
+        assertTrue("cycling_speed\":23.0" in Valhalla.routeBody(origin, origin, TravelMode.BIKE, RouteOptions(pace = Pace(bike = 23.0))))
+    }
+
     @Test fun `aller au train a velo fait partir plus tard`() {
         val b = JourneyEditor.street(LegKind.BIKE, trip.legs[0].from, trip.legs[0].to, at(0), Duration.ofMinutes(4), shape, 900.0)
         val r = JourneyEditor.replace(trip, 0..0, listOf(b))
@@ -197,7 +212,7 @@ class CoreTest {
 
     @Test fun `mises a jour`() {
         assertTrue(Updates.compare("v0.10.0", "0.9.9") > 0); assertTrue(Updates.compare("v0.2.0", "0.2.0-alpha") > 0); assertEquals(0, Updates.compare("v0.2.0-alpha", "0.2.0-alpha"))
-        val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-auto.apk","browser_download_url":"u2"}]}]"""
+        val body = """[{"tag_name":"v0.1.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u1"}]},{"tag_name":"v0.3.0","assets":[]},{"tag_name":"v0.2.0-alpha","assets":[{"name":"nova-maps.apk","browser_download_url":"u2"}]}]"""
         assertEquals("v0.2.0-alpha" to "u2", Updates.newer(body, "0.1.0-alpha")); assertNull(Updates.newer(body, "0.2.0-alpha"))
     }
 

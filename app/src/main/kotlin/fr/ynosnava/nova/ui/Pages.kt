@@ -144,10 +144,10 @@ fun TrafficScreen(vm: NovaViewModel, prefs: Prefs) = Page("Info trafic", { vm.ba
     LaunchedEffect(Unit) { vm.loadTraffic() }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Section("RATP, RER, Transilien, tram")
-        if (!prefs.hasPrim) KeyHint("La vue de toutes les lignes demande votre relais, ou une clé gratuite d'Île-de-France Mobilités.") { vm.open(Screen.SETTINGS) }
+        if (!prefs.hasPrim) KeyHint("La vue de toutes les lignes demande votre relais, ou une clé gratuite d'Île-de-France Mobilités.") { vm.settings(Tab.SOURCES) }
         else Status(vm.idfTraffic, "Aucune perturbation signalée.") { list -> list.forEach { Report(it) } }
         Section("SNCF : TGV, Intercités, TER")
-        if (!prefs.hasSncf) KeyHint("La liste des trains perturbés demande votre relais, ou une clé gratuite de la SNCF.") { vm.open(Screen.SETTINGS) }
+        if (!prefs.hasSncf) KeyHint("La liste des trains perturbés demande votre relais, ou une clé gratuite de la SNCF.") { vm.settings(Tab.SOURCES) }
         else Status(vm.sncfTraffic, "Aucune perturbation signalée.") { list -> list.forEach { Report(it) } }
         Spacer(Modifier.height(16.dp))
         Body("Sans clé, les perturbations restent affichées sur vos trajets et dans les horaires de chaque arrêt.", color = Nova.Muted, size = 13.sp)
@@ -175,9 +175,31 @@ private fun Toggle(title: String, detail: String, on: Boolean, onChange: (Boolea
 
 @Composable
 fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.back() }) {
-    val context = LocalContext.current
-    val uri = LocalUriHandler.current
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        for (t in Tab.entries) Box(
+            Modifier.weight(1f).heightIn(min = 44.dp).clip(Nova.Button).background(if (t == vm.tab) Nova.Signal else Nova.Raised).clickable { vm.tab = t }, contentAlignment = Alignment.Center,
+        ) { Body(t.label, color = if (t == vm.tab) Nova.OnSignal else Nova.Ink, size = 13.sp, weight = FontWeight.SemiBold, lines = 1) }
+    }
+    androidx.compose.runtime.key(vm.tab) {
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            when (vm.tab) { Tab.GENERAL -> GeneralTab(vm, prefs); Tab.CAR -> CarTab(prefs); Tab.TRANSIT -> TransitTab(prefs); Tab.SOURCES -> SourcesTab(vm, prefs) }
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+}
+
+@Composable
+private fun <T> Choice(title: String, detail: String, options: List<Pair<T, String>>, value: T, onChange: (T) -> Unit) {
+    Spacer(Modifier.height(14.dp))
+    Body(title, weight = FontWeight.Medium)
+    if (detail.isNotBlank()) Body(detail, color = Nova.Muted, size = 13.sp)
+    Spacer(Modifier.height(8.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((v, label) in options) Chip(label, v == value) { onChange(v) } }
+}
+
+@Composable
+private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
+        val uri = LocalUriHandler.current
         Section("Lieux")
         PlaceSetting("Maison", prefs.home) { vm.searchFor(Target.HOME) }
         PlaceSetting("Travail", prefs.work) { vm.searchFor(Target.WORK) }
@@ -185,7 +207,31 @@ fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.bac
         Section("Carte")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Theme.entries.forEach { t -> Chip(t.label, prefs.theme == t) { Settings.update { it.copy(theme = t) } } } }
 
-        Section("Voiture")
+        Section("Trajets")
+        Choice("Mode ouvert en premier", "", TravelMode.entries.map { it to it.label }, prefs.mode) { v -> Settings.update { it.copy(mode = v) } }
+        Choice("Votre allure à pied", "", listOf(4.0 to "Tranquille", 5.0 to "Normale", 6.0 to "Rapide"), prefs.options.pace.walk) { v -> Settings.update { it.copy(options = it.options.copy(pace = it.options.pace.copy(walk = v))) } }
+        Choice("Votre allure à vélo", "", listOf(14.0 to "Tranquille", 18.0 to "Normale", 23.0 to "Rapide"), prefs.options.pace.bike) { v -> Settings.update { it.copy(options = it.options.copy(pace = it.options.pace.copy(bike = v))) } }
+
+        Section("À propos")
+        Body("Nova-Maps ${BuildConfig.VERSION_NAME}. Logiciel libre (AGPL-3.0), sans pub ni pisteur.", size = 14.sp)
+        Spacer(Modifier.height(10.dp))
+        val found = vm.update
+        Action(if (found != null) "Télécharger ${found.first}" else "Chercher une mise à jour", filled = found != null) { if (found != null) uri.openUri(found.second) else vm.checkUpdate() }
+        if (vm.updateNote.isNotBlank()) Body(vm.updateNote, Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("OpenStreetMap", false) { uri.openUri("https://www.openstreetmap.org/copyright") }
+            Chip("Sources Transitous", false) { uri.openUri("https://transitous.org/sources/") }
+            Chip("Code source", false) { uri.openUri("https://github.com/YnosNava/Nova-Maps") }
+        }
+}
+
+@Composable
+private fun CarTab(prefs: Prefs) {
+        val context = LocalContext.current
+        Spacer(Modifier.height(10.dp))
         Toggle("Voix", "Coupée par défaut. Elle baisse la musique le temps d'une phrase.", prefs.voice) { v -> Settings.update { it.copy(voice = v) } }
         Toggle("Éviter les péages", "", prefs.options.avoidTolls) { v -> Settings.update { it.copy(options = it.options.copy(avoidTolls = v)) } }
         Toggle("Éviter les autoroutes", "", prefs.options.avoidHighways) { v -> Settings.update { it.copy(options = it.options.copy(avoidHighways = v)) } }
@@ -198,7 +244,25 @@ fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.bac
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { always = it }
         Body(if (always) "La position fonctionne même téléphone verrouillé." else "Pour lancer un trajet depuis la voiture, téléphone verrouillé, choisissez « Toujours autoriser ».", color = Nova.Muted, size = 14.sp)
         if (!always) { Spacer(Modifier.height(10.dp)); Action("Autoriser la position") { ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } }
+}
 
+@Composable
+private fun TransitTab(prefs: Prefs) {
+    val rules = prefs.swaps
+    fun change(f: (SwapRules) -> SwapRules) = Settings.update { it.copy(swaps = f(it.swaps)) }
+    Section("Remplacements automatiques")
+    Body("Appliqués à chaque recherche. « Rétablir » vous rend toujours le trajet d'origine.", color = Nova.Muted, size = 14.sp)
+    for ((kind, title) in listOf(LegKind.BUS to "Le bus", LegKind.TRAM to "Le tram", LegKind.METRO to "Le métro"))
+        Choice<LegKind?>(title, "", listOf(null to "Garder", LegKind.BIKE to "Par le vélo", LegKind.WALK to "Par la marche"), rules.swaps[kind]) { v -> change { r -> r.copy(swaps = if (v == null) r.swaps - kind else r.swaps + (kind to v)) } }
+    Choice("Les longues marches, par le vélo", "", listOf(0 to "Jamais", 10 to "Dès 10 min", 15 to "Dès 15 min", 20 to "Dès 20 min"), rules.longWalk) { v -> change { it.copy(longWalk = v) } }
+    Choice("Durée maximale d'une étape remplacée", "Au-delà, le trajet garde son transport.", listOf(10 to "10 min", 20 to "20 min", 30 to "30 min", 45 to "45 min", 60 to "1 h"), rules.limit) { v -> change { it.copy(limit = v) } }
+    Spacer(Modifier.height(14.dp))
+    Body("L'appli ne sait pas si un vélo vous attend sur place, ni si le vôtre est admis à bord du train.", color = Nova.Muted, size = 13.sp)
+}
+
+@Composable
+private fun SourcesTab(vm: NovaViewModel, prefs: Prefs) {
+        val uri = LocalUriHandler.current
         Section("Relais (facultatif)")
         Body("Votre serveur garde les clés de la RATP et de la SNCF. Il alimente la page Info trafic et les trajets. Sans lui, les horaires et les alertes marchent quand même.", color = Nova.Muted, size = 14.sp)
         Spacer(Modifier.height(12.dp))
@@ -215,23 +279,6 @@ fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.bac
         KeyField("Île-de-France Mobilités (RATP)", prefs.primKey, { uri.openUri(PRIM_URL) }) { k -> Settings.update { it.copy(primKey = k) } }
         KeyField("SNCF", prefs.sncfKey, { uri.openUri(SNCF_URL) }) { k -> Settings.update { it.copy(sncfKey = k) } }
         }
-
-        Section("À propos")
-        Body("Nova-Auto ${BuildConfig.VERSION_NAME}. Logiciel libre (AGPL-3.0), sans pub ni pisteur.", size = 14.sp)
-        Spacer(Modifier.height(10.dp))
-        val found = vm.update
-        Action(if (found != null) "Télécharger ${found.first}" else "Chercher une mise à jour", filled = found != null) { if (found != null) uri.openUri(found.second) else vm.checkUpdate() }
-        if (vm.updateNote.isNotBlank()) Body(vm.updateNote, Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
-        Spacer(Modifier.height(6.dp))
-        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Chip("OpenStreetMap", false) { uri.openUri("https://www.openstreetmap.org/copyright") }
-            Chip("Sources Transitous", false) { uri.openUri("https://transitous.org/sources/") }
-            Chip("Code source", false) { uri.openUri("https://github.com/YnosNava/Nova-Maps") }
-        }
-        Spacer(Modifier.height(30.dp))
-    }
 }
 
 @Composable

@@ -1,4 +1,4 @@
-# Nova-Auto
+# Nova-Maps
 
 Navigation libre pour Android, sans service Google, sans compte, sans pisteur.
 Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écran de la voiture.
@@ -20,6 +20,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 **Transports**
 - Métro, RER, bus, tram, TER, Intercités, TGV : horaires, retards, suppressions, perturbations.
 - Remplacer une étape par de la marche, du vélo ou un bus. La suite du trajet est recalée.
+- Remplacements automatiques, au choix : le bus par le vélo, les longues marches par le vélo…
 - Horaires des arrêts proches et liste des arrêts d'une course.
 
 **Écran de la voiture**
@@ -30,7 +31,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 ## Installer
 
 Prenez l'APK de la dernière [version](https://github.com/YnosNava/Nova-Maps/releases). Android 10 ou plus, processeur ARM 64 bits.
-Ensuite, *Réglages → Chercher une mise à jour*.
+Ensuite, *Réglages → Général → Chercher une mise à jour*.
 
 ## Publier une version
 
@@ -52,7 +53,7 @@ git clone https://github.com/YnosNava/Nova-Maps && cd Nova-Maps
 bash relais/installer.sh <dossier web> <adresse publique de transports.php>
 ```
 
-Puis *Réglages → Relais* dans l'appli.
+Puis *Réglages → Sources* dans l'appli.
 
 **Sans serveur** : collez les clés dans les réglages.
 

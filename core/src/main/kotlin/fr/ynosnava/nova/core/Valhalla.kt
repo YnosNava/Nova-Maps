@@ -38,7 +38,8 @@ object Valhalla {
                         if (options.avoidTolls) { put("use_tolls", 0); put("toll_booth_penalty", 1800) }
                         if (options.avoidHighways) put("use_highways", 0)
                     }
-                    if (mode == TravelMode.BIKE) { put("bicycle_type", "Hybrid"); put("use_roads", 0.25) }
+                    if (mode == TravelMode.BIKE) { put("bicycle_type", "Hybrid"); put("use_roads", 0.25); put("cycling_speed", options.pace.bike) }
+                    if (mode == TravelMode.WALK) put("walking_speed", options.pace.walk)
                     if (options.avoidFerries) put("use_ferry", 0)
                 }
             }

@@ -146,7 +146,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
             Shortcut("Travail") { prefs.work?.let(vm::go) ?: vm.searchFor(Target.WORK) }
             Shortcut("Horaires") { vm.around(center) }
             Shortcut("Trafic") { vm.open(Screen.TRAFFIC) }
-            Shortcut("Réglages") { vm.open(Screen.SETTINGS) }
+            Shortcut("Réglages") { vm.settings(Tab.GENERAL) }
         }
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
         Spacer(Modifier.weight(1f))

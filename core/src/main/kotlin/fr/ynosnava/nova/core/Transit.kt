@@ -48,7 +48,8 @@ data class Leg(
     val delayMinutes: Long get() = from.scheduled?.let { s -> from.time?.let { Duration.between(s, it).toMinutes() } } ?: 0
 }
 
-data class Journey(val legs: List<Leg>, val source: String) {
+/** [before] : le trajet d'origine, quand les réglages en ont remplacé des étapes. */
+data class Journey(val legs: List<Leg>, val source: String, val before: Journey? = null) {
     val start: Instant get() = legs.first().start
     val end: Instant get() = legs.last().end
     val duration: Duration get() = Duration.between(start, end)
@@ -84,7 +85,7 @@ object Transitous {
     const val SOURCE = "Transitous"
     private const val URL = "https://api.transitous.org/api"
 
-    fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false, busOnly: Boolean = false): String {
+    fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false, busOnly: Boolean = false, pace: Pace = Pace()): String {
         // Pas de fraction de seconde : le serveur les lit de travers et décale le départ.
         val at = time.truncatedTo(ChronoUnit.SECONDS)
         val access = if (bike) "WALK,BIKE" else "WALK"
@@ -92,6 +93,7 @@ object Transitous {
             "&arriveBy=$arriveBy&numItineraries=5&detailedLegs=true&useRoutedTransfers=true&directModes=" +
             "&preTransitModes=${enc(access)}&postTransitModes=${enc(access)}" +
             (if (bike) "&maxPreTransitTime=1800&maxPostTransitTime=1800" else "&maxPreTransitTime=1500&maxPostTransitTime=1500") +
+            String.format(Locale.US, "&pedestrianSpeed=%.2f&cyclingSpeed=%.2f", pace.walk / 3.6, pace.bike / 3.6) +
             (if (busOnly) "&transitModes=BUS" else "")
     }
 
@@ -230,10 +232,11 @@ class Navitia(val source: String, private val root: String, private val reports:
 
     private fun lonlat(p: LatLon) = String.format(Locale.US, "%.6f;%.6f", p.lon, p.lat)
 
-    fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false): String {
+    fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false, pace: Pace = Pace()): String {
         val access = if (bike) listOf("walking", "bike") else listOf("walking")
         return "$root/journeys?from=${enc(lonlat(from))}&to=${enc(lonlat(to))}&datetime=${COMPACT.format(time.atZone(PARIS))}" +
             "&datetime_represents=${if (arriveBy) "arrival" else "departure"}&data_freshness=realtime&min_nb_journeys=4&max_duration_to_pt=1800" +
+            String.format(Locale.US, "&walking_speed=%.2f&bike_speed=%.2f", pace.walk / 3.6, pace.bike / 3.6) +
             access.joinToString("") { "&first_section_mode%5B%5D=$it&last_section_mode%5B%5D=$it" }
     }
 

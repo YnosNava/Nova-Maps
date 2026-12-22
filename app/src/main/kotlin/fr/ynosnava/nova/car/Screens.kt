@@ -198,7 +198,7 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
             var from = LocationSource.fix.value
             var tries = 0
             while (from == null && tries++ < 20) { delay(500); from = LocationSource.fix.value }
-            if (from == null) error = "Position inconnue. Ouvrez Nova-Auto sur le téléphone et autorisez la position."
+            if (from == null) error = "Position inconnue. Ouvrez Nova-Maps sur le téléphone et autorisez la position."
             else Repository.attempt { Repository.routes(from.at, to.at, TravelMode.CAR, Settings.now.options.copy(avoidTolls = noToll), from.bearing, 2) }
                 .onSuccess { routes = it.take(3); renderer.showPreview(it.take(3), 0) }.onFailure { error = Repository.explain(it) }
             invalidate()

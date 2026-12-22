@@ -35,7 +35,7 @@ object Repository {
     private val http = OkHttpClient.Builder()
         .callTimeout(40, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS)
         // Transitous et OpenStreetMap demandent qu'une appli dise qui elle est.
-        .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Nova-Auto/${BuildConfig.VERSION_NAME} (+https://github.com/YnosNava/Nova-Maps)").build()) }
+        .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Nova-Maps/${BuildConfig.VERSION_NAME} (+https://github.com/YnosNava/Nova-Maps)").build()) }
         .build()
 
     fun init(context: Context) { files = context.filesDir }
@@ -125,8 +125,8 @@ object Repository {
             !idf && p.hasSncf -> Navitia.SNCF
             else -> null
         }
-        val a = official?.let { api -> async { attempt { api.parsePlan(ask(api, api.planUrl(from, to, time, arriveBy, bike))) } } }
-        val b = async { attempt { Transitous.parsePlan(call(Transitous.planUrl(from, to, time, arriveBy, bike))).filter { j -> j.legs.any { !it.kind.street } } } }
+        val a = official?.let { api -> async { attempt { api.parsePlan(ask(api, api.planUrl(from, to, time, arriveBy, bike, p.options.pace))) } } }
+        val b = async { attempt { Transitous.parsePlan(call(Transitous.planUrl(from, to, time, arriveBy, bike, pace = p.options.pace))).filter { j -> j.legs.any { !it.kind.street } } } }
         val ra = a?.await(); val rb = b.await()
         // En Île-de-France l'API officielle suffit ; ailleurs elle ignore les réseaux locaux, on garde donc les deux.
         val all = if (idf && ra?.getOrNull()?.isNotEmpty() == true) ra.getOrThrow() else ra?.getOrNull().orEmpty() + rb.getOrDefault(emptyList())
@@ -136,28 +136,66 @@ object Repository {
     }
 
     suspend fun bus(from: LatLon, to: LatLon, time: Instant): Journey? =
-        Transitous.parsePlan(call(Transitous.planUrl(from, to, time, busOnly = true))).filter { j -> j.legs.any { !it.kind.street } }.minByOrNull { it.end }
+        Transitous.parsePlan(call(Transitous.planUrl(from, to, time, busOnly = true, pace = Settings.now.options.pace))).filter { j -> j.legs.any { !it.kind.street } }.minByOrNull { it.end }
 
     /** Refait une étape à pied, à vélo ou en bus, puis recale (ou replanifie) la suite du trajet. */
     suspend fun replaceLeg(journey: Journey, index: Int, by: LegKind): Journey {
         val span = JourneyEditor.span(journey, index)
-        val first = journey.legs[span.first]
-        val last = journey.legs[span.last]
-        val from = first.from.at ?: throw IOException("Départ de l'étape inconnu")
-        val to = last.to.at ?: throw IOException("Arrivée de l'étape inconnue")
         val legs = if (by == LegKind.BUS) {
-            bus(from, to, first.start)?.legs ?: throw IOException("Aucun bus ne relie ces deux points")
-        } else {
-            val r = routes(from, to, if (by == LegKind.BIKE) TravelMode.BIKE else TravelMode.WALK, Settings.now.options).first()
-            listOf(JourneyEditor.street(by, first.from, last.to, first.start, Duration.ofSeconds(r.duration.toLong()), r.path.points, r.length))
+            val (from, to) = ends(journey, span)
+            bus(from, to, journey.legs[span.first].start)?.legs ?: throw IOException("Aucun bus ne relie ces deux points")
+        } else listOf(street(journey, span, by))
+        return splice(journey, span, legs)
+    }
+
+    private fun ends(j: Journey, span: IntRange): Pair<LatLon, LatLon> =
+        (j.legs[span.first].from.at ?: throw IOException("Départ de l'étape inconnu")) to (j.legs[span.last].to.at ?: throw IOException("Arrivée de l'étape inconnue"))
+
+    /** Plusieurs trajets partagent souvent le même bout de rue : on ne le demande qu'une fois. */
+    private val streets = LinkedHashMap<String, Route>()
+
+    private suspend fun street(j: Journey, span: IntRange, by: LegKind): Leg {
+        val (from, to) = ends(j, span)
+        val options = Settings.now.options
+        val key = "%s %.4f %.4f %.4f %.4f %s".format(java.util.Locale.US, by, from.lat, from.lon, to.lat, to.lon, options.pace)
+        val r = streets[key] ?: routes(from, to, if (by == LegKind.BIKE) TravelMode.BIKE else TravelMode.WALK, options).first().also {
+            if (streets.size > 80) streets.remove(streets.keys.first())
+            streets[key] = it
         }
+        val first = j.legs[span.first]
+        return JourneyEditor.street(by, first.from, j.legs[span.last].to, first.start, Duration.ofSeconds(r.duration.toLong()), r.path.points, r.length)
+    }
+
+    private suspend fun splice(journey: Journey, span: IntRange, legs: List<Leg>): Journey {
         val result = JourneyEditor.replace(journey, span, legs)
         val missed = result.missed ?: return result.journey
         // Correspondance manquée : on repart du même quai, à la nouvelle heure.
         val ready = result.journey.legs[missed - 1]
-        val end = journey.legs.last().to.at ?: return result.journey
-        val rest = journeys(ready.to.at ?: to, end, ready.end, arriveBy = false, bike = false).firstOrNull() ?: throw IOException("La suite du trajet n'est plus assurée à cette heure")
+        val from = ready.to.at ?: throw IOException("Quai de correspondance inconnu")
+        val end = journey.legs.last().to.at ?: throw IOException("Arrivée inconnue")
+        val rest = journeys(from, end, ready.end, arriveBy = false, bike = false).firstOrNull() ?: throw IOException("La suite du trajet n'est plus assurée à cette heure")
         return JourneyEditor.retime(Journey(result.journey.legs.take(missed) + rest.legs, journey.source)).journey
+    }
+
+    /** Applique les remplacements des réglages. En cas d'échec ou d'étape trop longue, le trajet garde son bus. */
+    suspend fun autoReplace(journey: Journey, rules: SwapRules): Journey {
+        var current = journey
+        var from = 0
+        var changed = false
+        for (round in 0 until 6) {
+            val (span, by) = JourneyEditor.nextSwap(current, rules, from) ?: break
+            from = span.last + 1
+            val (a, b) = attempt { ends(current, span) }.getOrNull() ?: continue
+            val pace = Settings.now.options.pace
+            // À vol d'oiseau déjà trop loin : inutile de demander l'itinéraire.
+            if (distance(a, b) / ((if (by == LegKind.BIKE) pace.bike else pace.walk) / 3.6) > rules.limit * 60) continue
+            val leg = attempt { street(current, span, by) }.getOrNull() ?: continue
+            if (leg.duration.toMinutes() > rules.limit) continue
+            current = attempt { splice(current, span, listOf(leg)) }.getOrNull() ?: continue
+            changed = true
+            from = span.first + 1
+        }
+        return if (changed) current.copy(before = journey) else journey
     }
 
     suspend fun stopsAround(at: LatLon): List<StopPlace> = Transitous.parseStops(call(Transitous.stopsUrl(at))).sortedBy { distance(it.at, at) }

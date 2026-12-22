@@ -1,6 +1,6 @@
 <?php
 // ============================================================
-// transports.php — relais de Nova-Auto vers les API officielles
+// transports.php — relais de Nova-Maps vers les API officielles
 // d'Île-de-France Mobilités (RATP) et de la SNCF.
 //
 // Les clés restent sur le serveur, hors du dossier web, dans
@@ -50,7 +50,7 @@ if ($duree && is_file($cache) && time() - filemtime($cache) < $duree) { readfile
 $base = getenv('NOVA_RELAIS_ESSAI');
 if ($base) $url = $base . '/' . $r;
 $corps = @file_get_contents("$url?$requete", false, stream_context_create(['http' => [
-    'header' => "$entete: $cle\r\nAccept: application/json\r\nUser-Agent: Nova-Auto-relais",
+    'header' => "$entete: $cle\r\nAccept: application/json\r\nUser-Agent: Nova-Maps-relais",
     'timeout' => 30, 'ignore_errors' => true, 'follow_location' => 0,
 ]]));
 if ($corps === false) refuser(504, "$nom ne répond pas.");

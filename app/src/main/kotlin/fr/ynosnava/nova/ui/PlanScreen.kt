@@ -58,12 +58,16 @@ fun PlanScreen(vm: NovaViewModel, prefs: Prefs) {
                 TravelMode.TRANSIT -> Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip(vm.time?.let { (if (vm.arriveBy) "Arriver à " else "Partir à ") + it.hm() } ?: "Partir maintenant", vm.time != null) { picking = true }
                     Chip("Accès à vélo", vm.withBike) { vm.bike(!vm.withBike) }
+                    Chip("Options", prefs.swaps.active) { vm.settings(Tab.TRANSIT) }
                 }
                 else -> Unit
             }
             Spacer(Modifier.height(8.dp))
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (vm.mode == TravelMode.TRANSIT) Status(vm.journeys, "Aucun trajet à cette heure.") { list -> list.forEach { JourneyCard(it) { vm.openJourney(it) } } }
+                if (vm.mode == TravelMode.TRANSIT) Status(vm.journeys, "Aucun trajet à cette heure.") { list ->
+                    if (vm.journeys.busy) Body("Remplacements en cours…", color = Nova.Muted, size = 13.sp)
+                    list.forEach { JourneyCard(it) { vm.openJourney(it) } }
+                }
                 else Status(vm.routes, "Aucun itinéraire.") { list -> list.forEachIndexed { i, r -> RouteCard(r, i == vm.selected, i == 0) { vm.selected = i } } }
             }
             if (vm.mode != TravelMode.TRANSIT) { Spacer(Modifier.height(10.dp)); Action("Démarrer", Modifier.fillMaxWidth(), filled = true, enabled = vm.routes.value?.isNotEmpty() == true) { vm.start() } }
@@ -121,6 +125,7 @@ private fun JourneyCard(j: Journey, onClick: () -> Unit) = Column(Modifier.fillM
     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         j.legs.filter { !it.kind.street || it.duration.toMinutes() >= 2 }.forEach { l -> if (l.kind.street) StreetTag(l) else LineBadge(l.line, l.color, l.textColor, l.kind) }
     }
+    if (j.before != null) { Spacer(Modifier.height(8.dp)); Body("Étape remplacée selon vos options", color = Nova.Signal, size = 13.sp) }
     val worst = j.alerts.firstOrNull { it.severity != Severity.INFO }
     if (j.legs.any { it.cancelled }) { Spacer(Modifier.height(8.dp)); Body("Une course de ce trajet est supprimée", color = Nova.Offline, size = 13.sp) }
     else if (worst != null) { Spacer(Modifier.height(8.dp)); Body(worst.title, color = if (worst.severity == Severity.BLOCKING) Nova.Offline else Nova.Warn, size = 13.sp, lines = 2) }

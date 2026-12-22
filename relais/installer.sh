@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installe le relais de Nova-Auto à côté de phone.p12. À lancer en root ; se relance sans danger.
+# Installe le relais de Nova-Maps à côté de phone.p12. À lancer en root ; se relance sans danger.
 #   bash installer.sh [dossier web] [adresse publique]
 set -euo pipefail
 WEB=${1:-/var/www/html/googoo}
@@ -29,7 +29,7 @@ install -o root -g "$GROUPE" -m 640 "$ICI/transports.php" "$WEB/transports.php"
 echo; echo "Essai par l'adresse publique :"
 essai(){ # le mot de passe passe par l'entrée standard, invisible dans « ps »
   printf 'header = "X-Nova-Passe: %s"\n' "$PASSE" |
-    curl -sS -m 40 -K - -A "Nova-Auto/installeur" -w '\n%{http_code}' "$ADRESSE?r=$1" 2>&1 || true
+    curl -sS -m 40 -K - -A "Nova-Maps/installeur" -w '\n%{http_code}' "$ADRESSE?r=$1" 2>&1 || true
 }
 verdict(){
   local r code corps; r=$(essai "$2"); code=${r##*$'\n'}; corps=${r%$'\n'*}
@@ -42,7 +42,7 @@ verdict(){
 
 cat <<FIN
 
-À saisir une fois dans Nova-Auto, Réglages → Relais :
+À saisir une fois dans Nova-Maps, Réglages → Sources :
   Adresse      : $ADRESSE
   Mot de passe : $PASSE
 FIN

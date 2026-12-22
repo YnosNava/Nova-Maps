@@ -13,7 +13,11 @@ data class RouteOptions(
     val avoidTolls: Boolean = false,
     val avoidHighways: Boolean = false,
     val avoidFerries: Boolean = false,
+    val pace: Pace = Pace(),
 )
+
+/** L'allure de chacun, en km/h. Elle change les durées, et donc les correspondances. */
+data class Pace(val bike: Double = 18.0, val walk: Double = 5.0)
 
 enum class Turn {
     DEPART, STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, UTURN, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT,

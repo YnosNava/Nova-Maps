@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 import fr.ynosnava.nova.core.Fuel
 import fr.ynosnava.nova.core.LatLon
+import fr.ynosnava.nova.core.LegKind
+import fr.ynosnava.nova.core.Pace
 import fr.ynosnava.nova.core.Place
 import fr.ynosnava.nova.core.RouteOptions
+import fr.ynosnava.nova.core.SwapRules
+import fr.ynosnava.nova.core.TravelMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,6 +21,9 @@ data class Prefs(
     val showFuel: Boolean = true,
     val fuel: Fuel = Fuel.GPL,
     val options: RouteOptions = RouteOptions(),
+    val swaps: SwapRules = SwapRules(),
+    /** Le mode ouvert d'abord quand on choisit une destination. */
+    val mode: TravelMode = TravelMode.CAR,
     val primKey: String = "",
     val sncfKey: String = "",
     /** Adresse et mot de passe du relais personnel ; il remplace les deux clés. */
@@ -30,6 +37,9 @@ data class Prefs(
     val hasPrim: Boolean get() = hasRelay || primKey.isNotBlank()
     val hasSncf: Boolean get() = hasRelay || sncfKey.isNotBlank()
 }
+
+/** Les transports qu'un réglage peut remplacer d'office. */
+val SWAPPABLE = listOf(LegKind.BUS, LegKind.TRAM, LegKind.METRO)
 
 /** Tout reste sur le téléphone : ni compte, ni sauvegarde dans un nuage. */
 object Settings {
@@ -46,7 +56,12 @@ object Settings {
             voice = flag("voice", false),
             showFuel = flag("showFuel", true),
             fuel = pick(store.getString("fuel", null), Fuel.GPL),
-            options = RouteOptions(flag("noToll", false), flag("noHighway", false), flag("noFerry", false)),
+            options = RouteOptions(flag("noToll", false), flag("noHighway", false), flag("noFerry", false), Pace(store.getFloat("bikePace", 18f).toDouble(), store.getFloat("walkPace", 5f).toDouble())),
+            swaps = SwapRules(
+                SWAPPABLE.mapNotNull { k -> LegKind.entries.firstOrNull { it.name == store.getString("swap${k.name}", null) }?.let { k to it } }.toMap(),
+                store.getInt("longWalk", 0), store.getInt("swapLimit", 30),
+            ),
+            mode = pick(store.getString("mode", null), TravelMode.CAR),
             primKey = store.getString("prim", "") ?: "",
             sncfKey = store.getString("sncf", "") ?: "",
             relay = store.getString("relay", "") ?: "",
@@ -65,6 +80,9 @@ object Settings {
         store.edit().apply {
             putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putString("fuel", p.fuel.name)
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
+            putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())
+            SWAPPABLE.forEach { k -> putString("swap${k.name}", p.swaps.swaps[k]?.name) }
+            putInt("longWalk", p.swaps.longWalk); putInt("swapLimit", p.swaps.limit); putString("mode", p.mode.name)
             putString("prim", p.primKey); putString("sncf", p.sncfKey); putString("relay", p.relay); putString("relayPass", p.relayPass)
             putString("home", p.home?.let(::encode)); putString("work", p.work?.let(::encode))
             putString("recents", p.recents.joinToString("\n", transform = ::encode))
