@@ -137,7 +137,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE),
             textAllowOverlap(true), iconIgnorePlacement(false)).withFilter(neq(get("fit"), literal(true))))
         s.addLayerBelow(SymbolLayer("prices", "markers").withProperties(
-            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(1f, 2f, 0f, 2f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
+            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(4f, 7f, 4f, 7f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }

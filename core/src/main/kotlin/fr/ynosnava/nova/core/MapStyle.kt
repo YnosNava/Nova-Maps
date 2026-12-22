@@ -69,7 +69,7 @@ object MapStyle {
                     putJsonObject("layout") {
                         put("symbol-placement", "line"); put("symbol-spacing", 380); put("text-field", buildJsonArray { add("get"); add("ref") })
                         font("Noto Sans Bold"); put("text-size", 10.5); put("text-rotation-alignment", "viewport"); put("icon-rotation-alignment", "viewport"); put("text-pitch-alignment", "viewport"); put("icon-pitch-alignment", "viewport")
-                        put("icon-image", "shield-$id"); put("icon-text-fit", "both"); putJsonArray("icon-text-fit-padding") { add(0); add(1); add(0); add(1) }
+                        put("icon-image", "shield-$id"); put("icon-text-fit", "both"); putJsonArray("icon-text-fit-padding") { add(3); add(6); add(3); add(6) }
                     }
                     putJsonObject("paint") { put("text-color", when (id) { "a" -> "#9cc3ff"; "n" -> "#ff9dab"; else -> "#f2cc5b" }) }
                 }
