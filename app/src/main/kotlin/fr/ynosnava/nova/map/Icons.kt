@@ -86,7 +86,7 @@ object Icons {
     }
 
     /** Bulle de prix : le trait des étiquettes de routes, avec une pointe posée sur la station. */
-    fun speech(px: Float, line: Int, back: Int = PANEL): Bitmap = draw((58 * px).toInt(), (46 * px).toInt()) {
+    fun speech(px: Float, line: Int, back: Int, width: Float = 1.5f): Bitmap = draw((58 * px).toInt(), (46 * px).toInt()) {
         scale(px, px)
         val r = 9f; val l = 1.5f; val t = 1.5f; val e = 56.5f; val f = 37.5f; val m = 29f
         val p = Path().apply {
@@ -96,7 +96,7 @@ object Icons {
             lineTo(l + r, f); arcTo(RectF(l, f - 2 * r, l + 2 * r, f), 90f, 90f)
             lineTo(l, t + r); arcTo(RectF(l, t, l + 2 * r, t + 2 * r), 180f, 90f); close()
         }
-        drawPath(p, fill(back)); drawPath(p, stroke(line, 1.5f))
+        drawPath(p, fill(back)); drawPath(p, stroke(line, width))
     }
 
     /** Pastille pleine d'un résultat de recherche. */

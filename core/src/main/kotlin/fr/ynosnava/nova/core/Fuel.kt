@@ -5,9 +5,22 @@ import java.net.URLEncoder
 import java.time.LocalDate
 import java.util.Locale
 
-enum class Fuel(val label: String, val field: String, val official: String) {
-    E10("SP95-E10", "e10", "E10"), SP98("SP98", "sp98", "SP98"), SP95("SP95", "sp95", "SP95"),
-    GAZOLE("Gazole", "gazole", "Gazole"), GPL("GPL", "gplc", "GPLc"), E85("E85", "e85", "E85"),
+/** Bon marché sous [green], cher à partir de [red], ordinaire entre les deux. En euros le litre. */
+data class PriceRange(val green: Double, val red: Double) {
+    fun level(price: Double): PriceLevel = when { price < green -> PriceLevel.LOW; price >= red -> PriceLevel.HIGH; else -> PriceLevel.MID }
+}
+
+enum class PriceLevel { LOW, MID, HIGH }
+
+/** [range] : les seuils par défaut, réglés sur les prix français de fin décembre 2026. */
+enum class Fuel(val label: String, val field: String, val official: String, val range: PriceRange) {
+    E10("SP95-E10", "e10", "E10", PriceRange(1.85, 1.95)), SP98("SP98", "sp98", "SP98", PriceRange(1.95, 2.05)), SP95("SP95", "sp95", "SP95", PriceRange(1.92, 2.00)),
+    GAZOLE("Gazole", "gazole", "Gazole", PriceRange(1.87, 2.00)), GPL("GPL", "gplc", "GPLc", PriceRange(1.00, 1.10)), E85("E85", "e85", "E85", PriceRange(0.84, 0.92));
+
+    companion object {
+        /** « 1,05 » ou « 1.05 » ; null si ce n'est pas un prix au litre plausible. */
+        fun parsePrice(s: String): Double? = s.trim().removeSuffix("€").trim().replace(',', '.').toDoubleOrNull()?.takeIf { it in 0.1..9.0 }
+    }
 }
 
 data class Station(

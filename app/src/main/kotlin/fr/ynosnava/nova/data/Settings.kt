@@ -7,6 +7,7 @@ import fr.ynosnava.nova.core.LatLon
 import fr.ynosnava.nova.core.LegKind
 import fr.ynosnava.nova.core.Pace
 import fr.ynosnava.nova.core.Place
+import fr.ynosnava.nova.core.PriceRange
 import fr.ynosnava.nova.core.RouteOptions
 import fr.ynosnava.nova.core.SwapRules
 import fr.ynosnava.nova.core.TravelMode
@@ -20,6 +21,8 @@ data class Prefs(
     val voice: Boolean = false,
     val showFuel: Boolean = true,
     val fuels: Set<Fuel> = setOf(Fuel.GPL, Fuel.E10),
+    /** Seulement les seuils modifiés ; les autres suivent les valeurs par défaut. */
+    val ranges: Map<Fuel, PriceRange> = emptyMap(),
     val options: RouteOptions = RouteOptions(),
     val swaps: SwapRules = SwapRules(),
     /** Le mode ouvert d'abord quand on choisit une destination. */
@@ -33,6 +36,7 @@ data class Prefs(
     val work: Place? = null,
     val recents: List<Place> = emptyList(),
 ) {
+    fun range(f: Fuel): PriceRange = ranges[f] ?: f.range
     val hasRelay: Boolean get() = relay.startsWith("https://") && relayPass.isNotBlank()
     val hasPrim: Boolean get() = hasRelay || primKey.isNotBlank()
     val hasSncf: Boolean get() = hasRelay || sncfKey.isNotBlank()
@@ -56,6 +60,10 @@ object Settings {
             voice = flag("voice", false),
             showFuel = flag("showFuel", true),
             fuels = store.getString("fuels", null)?.split(',')?.mapNotNull { n -> Fuel.entries.firstOrNull { it.name == n } }?.toSet() ?: setOf(Fuel.GPL, Fuel.E10),
+            ranges = Fuel.entries.mapNotNull { f ->
+                val c = store.getString("range${f.name}", null)?.split(' ')?.mapNotNull { it.toDoubleOrNull() }
+                if (c?.size == 2) f to PriceRange(c[0], c[1]) else null
+            }.toMap(),
             options = RouteOptions(flag("noToll", false), flag("noHighway", false), flag("noFerry", false), Pace(store.getFloat("bikePace", 18f).toDouble(), store.getFloat("walkPace", 5f).toDouble())),
             swaps = SwapRules(
                 SWAPPABLE.mapNotNull { k -> LegKind.entries.firstOrNull { it.name == store.getString("swap${k.name}", null) }?.let { k to it } }.toMap(),
@@ -80,6 +88,7 @@ object Settings {
         store.edit().apply {
             putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
+            Fuel.entries.forEach { f -> putString("range${f.name}", p.ranges[f]?.let { "${it.green} ${it.red}" }) }
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())
             SWAPPABLE.forEach { k -> putString("swap${k.name}", p.swaps.swaps[k]?.name) }
             putInt("longWalk", p.swaps.longWalk); putInt("swapLimit", p.swaps.limit); putString("mode", p.mode.name)

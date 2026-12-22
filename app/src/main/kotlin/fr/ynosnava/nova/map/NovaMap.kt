@@ -17,7 +17,6 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression.FormatOption
-import org.maplibre.android.style.expressions.Expression.color
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.format
@@ -28,7 +27,6 @@ import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.neq
 import org.maplibre.android.style.expressions.Expression.stop
-import org.maplibre.android.style.expressions.Expression.switchCase
 import org.maplibre.android.style.expressions.Expression.zoom
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
@@ -43,6 +41,10 @@ import org.maplibre.geojson.Point
 
 /** Une épingle de la carte. [id] revient au toucher. */
 data class Marker(val at: LatLon, val icon: String, val label: String = "", val id: String = "")
+
+/** Vert, jaune, rouge : les couleurs de la charte. */
+fun tint(l: PriceLevel): Int = when (l) { PriceLevel.LOW -> Icons.ONLINE; PriceLevel.MID -> Icons.ROAD; PriceLevel.HIGH -> Icons.OFFLINE }
+private fun tintBack(l: PriceLevel): Int = when (l) { PriceLevel.LOW -> 0xFF10291C.toInt(); PriceLevel.MID -> 0xFF2A2413.toInt(); PriceLevel.HIGH -> 0xFF2F151D.toInt() }
 
 private fun LatLon.lng() = LatLng(lat, lon)
 private fun LatLon.point() = Point.fromLngLat(lon, lat)
@@ -119,7 +121,10 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
                 image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
-                image("bubble", Icons.speech(d, 0xFFC9CDDC.toInt())); image("bubble-cheap", Icons.speech(d, Icons.ONLINE, 0xFF10291C.toInt()))
+                for (l in PriceLevel.entries) {
+                    // Le trait épais désigne la station la moins chère à l'écran.
+                    image("bubble-$l", Icons.speech(d, tint(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, tint(l), tintBack(l), 3f))
+                }
                 image("place", Icons.bubble(px(34), Icons.SIGNAL)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
                     val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
@@ -150,12 +155,12 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             textAllowOverlap(true), iconIgnorePlacement(false)))
         // Les stations : un point toujours visible, et la bulle de prix dès qu'il y a la place.
         s.addLayerBelow(CircleLayer("fuel-dots", "fuel").withProperties(
-            circleColor(switchCase(eq(get("icon"), literal("bubble-cheap")), color(Icons.ONLINE), color(Icons.TEXT))), circleStrokeColor(Icons.VOID), circleStrokeWidth(1f),
+            circleColor(get("color")), circleStrokeColor(Icons.VOID), circleStrokeWidth(1f),
             circleRadius(interpolate(linear(), zoom(), stop(7, 1.4f), stop(11, 3f), stop(14, 5f)))), "markers")
         s.addLayerBelow(SymbolLayer("fuel-bubbles", "fuel").withProperties(
             iconImage(get("icon")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_CENTER), textOffset(arrayOf(0f, -2.1f)), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
             textField(format(formatEntry(get("fuel"), FormatOption.formatFontScale(0.72)), formatEntry(literal("\n")), formatEntry(get("label")))),
-            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(switchCase(eq(get("icon"), literal("bubble-cheap")), color(Icons.ONLINE), color(Icons.TEXT)))), "markers")
+            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(get("color"))), "markers")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }
@@ -196,14 +201,17 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     }
 
     private var fuel: List<FuelPin> = emptyList()
-    fun setFuel(list: List<FuelPin>) { if (list != fuel) { fuel = list; drawFuel() } }
+    private var ranges: Map<Fuel, PriceRange> = emptyMap()
+    private fun fuelRange(f: Fuel) = ranges[f] ?: f.range
+    fun setFuel(list: List<FuelPin>, custom: Map<Fuel, PriceRange>) { if (list != fuel || custom != ranges) { fuel = list; ranges = custom; drawFuel() } }
 
     private fun drawFuel() {
         source("fuel")?.setGeoJson(FeatureCollection.fromFeatures(fuel.map { p ->
             Feature.fromGeometry(p.station.at.point()).apply {
                 addStringProperty("id", "station:" + p.station.id); addStringProperty("fuel", p.fuel.label.removePrefix("SP95-")); addStringProperty("label", p.label)
                 // La moins chère passe avant toutes les autres quand la place manque.
-                addNumberProperty("rank", if (p.cheapest) -1 else p.price); addStringProperty("icon", if (p.cheapest) "bubble-cheap" else "bubble")
+                addNumberProperty("rank", if (p.cheapest) -1 else p.price); val l = fuelRange(p.fuel).level(p.price)
+                addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", "#%06x".format(tint(l) and 0xFFFFFF))
             }
         }))
     }

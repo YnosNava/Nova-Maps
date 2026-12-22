@@ -127,6 +127,9 @@ class CoreTest {
         assertEquals(listOf("1" to Fuel.GPL, "2" to Fuel.GPL, "3" to Fuel.E10), pins.map { it.station.id to it.fuel })
         // Le prix d'août est plus bas, mais trop vieux pour être sacré.
         assertEquals(listOf(true, false, true), pins.map { it.cheapest })
+        assertEquals(listOf(PriceLevel.LOW, PriceLevel.MID, PriceLevel.MID, PriceLevel.HIGH), listOf(0.999, 1.0, 1.099, 1.1).map { Fuel.GPL.range.level(it) })
+        assertEquals(1.05, Fuel.parsePrice("1,05 €")!!, 0.0); assertNull(Fuel.parsePrice("1,")?.takeIf { it != 1.0 }); assertNull(Fuel.parsePrice("abc")); assertNull(Fuel.parsePrice("105"))
+        assertTrue(Fuel.entries.all { it.range.green < it.range.red })
         val bk = Place("Burger King", "", LatLon(48.8, 2.3))
         assertEquals(2, Geocoder.distinct(listOf(bk, bk.copy(at = LatLon(48.8003, 2.3)), bk.copy(at = LatLon(48.803, 2.3)))).size)
         val ban = Geocoder.parseBan("""{"features":[{"geometry":{"coordinates":[2.35995,48.855602]},"properties":{"score":0.97,"name":"12 Rue de Rivoli","postcode":"75004","city":"Paris"}}]}""")

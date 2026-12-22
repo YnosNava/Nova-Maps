@@ -18,7 +18,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 
 **Voiture**
 - Limitation au-dessus de la vitesse, voies à suivre, panneaux de sortie avec leurs directions.
-- Péages, zones de danger, prix des carburants, plusieurs à la fois.
+- Péages, zones de danger, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
 - Éviter les péages, les autoroutes ou les ferries.
 
 **Transports**

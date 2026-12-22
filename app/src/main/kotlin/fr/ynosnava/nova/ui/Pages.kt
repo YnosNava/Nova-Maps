@@ -237,14 +237,51 @@ private fun CarTab(prefs: Prefs) {
         Toggle("Éviter les péages", "", prefs.options.avoidTolls) { v -> Settings.update { it.copy(options = it.options.copy(avoidTolls = v)) } }
         Toggle("Éviter les autoroutes", "", prefs.options.avoidHighways) { v -> Settings.update { it.copy(options = it.options.copy(avoidHighways = v)) } }
         Toggle("Éviter les ferries", "", prefs.options.avoidFerries) { v -> Settings.update { it.copy(options = it.options.copy(avoidFerries = v)) } }
-        Toggle("Prix des carburants", "Cochez-en plusieurs : chaque station montre le premier qu'elle vend, GPL en tête. Le moins cher à l'écran est en vert.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
+        Toggle("Prix des carburants", "Cochez-en plusieurs : chaque station montre le premier qu'elle vend, GPL en tête. Le trait épais désigne le moins cher à l'écran.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
         if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } } }
+        if (prefs.showFuel && prefs.fuels.isNotEmpty()) PriceRanges(prefs)
 
         Section("Écran de la voiture")
         var always by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { always = it }
         Body(if (always) "La position fonctionne même téléphone verrouillé." else "Pour lancer un trajet depuis la voiture, téléphone verrouillé, choisissez « Toujours autoriser ».", color = Nova.Muted, size = 14.sp)
         if (!always) { Spacer(Modifier.height(10.dp)); Action("Autoriser la position") { ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } }
+}
+
+/** Les seuils de couleur, en euros le litre, pour chaque carburant coché. */
+@Composable
+private fun PriceRanges(prefs: Prefs) {
+    Spacer(Modifier.height(18.dp))
+    Body("Couleur des prix", weight = FontWeight.Medium)
+    Body("Vert en dessous du premier seuil, rouge à partir du second, jaune entre les deux. En euros le litre.", color = Nova.Muted, size = 13.sp)
+    for (f in Fuel.entries.filter { it in prefs.fuels }) androidx.compose.runtime.key(f) {
+        val r = prefs.range(f)
+        fun save(n: PriceRange) = Settings.update { it.copy(ranges = if (n == f.range) it.ranges - f else it.ranges + (f to n)) }
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Body(f.label, Modifier.weight(1f), lines = 1)
+            PriceField("Vert sous", r.green, Nova.Online) { save(r.copy(green = it)) }
+            PriceField("Rouge dès", r.red, Nova.Offline) { save(r.copy(red = it)) }
+        }
+        if (r.green > r.red) Body("Le seuil rouge doit dépasser le vert.", Modifier.padding(top = 4.dp), color = Nova.Warn, size = 13.sp)
+    }
+    if (prefs.ranges.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Action("Valeurs par défaut", color = Nova.Muted) { Settings.update { it.copy(ranges = emptyMap()) } } }
+}
+
+@Composable
+private fun PriceField(title: String, value: Double, color: androidx.compose.ui.graphics.Color, onChange: (Double) -> Unit) {
+    fun show(v: Double) = String.format(java.util.Locale.FRANCE, "%.3f", v).removeSuffix("0")
+    var text by remember { mutableStateOf(show(value)) }
+    // « Valeurs par défaut » change le nombre d'ailleurs que du clavier : le champ suit.
+    LaunchedEffect(value) { if (Fuel.parsePrice(text) != value) text = show(value) }
+    val valid = Fuel.parsePrice(text) != null
+    Column(Modifier.width(112.dp)) {
+        Body(title, color = color, size = 12.sp)
+        Spacer(Modifier.height(4.dp))
+        Box(Modifier.fillMaxWidth().height(48.dp).clip(Nova.Button).background(Nova.Panel).border(1.dp, if (valid) color.copy(alpha = .6f) else Nova.Warn, Nova.Button).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
+            BasicTextField(text, { text = it.take(6); Fuel.parsePrice(it)?.let(onChange) }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 16.sp, fontFamily = Nova.Mono), cursorBrush = SolidColor(Nova.Signal), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+        }
+    }
 }
 
 @Composable

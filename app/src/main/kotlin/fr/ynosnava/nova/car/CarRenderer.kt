@@ -128,14 +128,14 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     private fun fuel(fix: Fix?) {
         val prefs = Settings.now
         val mode = NavSession.state.value?.route?.mode ?: TravelMode.CAR
-        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList()); return }
-        stage?.map?.setFuel(fuelPins)
+        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList(), prefs.ranges); return }
+        stage?.map?.setFuel(fuelPins, prefs.ranges)
         if (fuelFor == prefs.fuels && fuelAt?.let { distance(it, fix.at) < 4000 } == true) return
         fuelAt = fix.at; fuelFor = prefs.fuels
         owner?.lifecycleScope?.launch {
             Repository.attempt { Repository.stations() }.onSuccess { all ->
                 fuelPins = Fuels.pins(all, prefs.fuels, offset(offset(fix.at, 25_000.0, 180.0), 25_000.0, 270.0), offset(offset(fix.at, 25_000.0, 0.0), 25_000.0, 90.0))
-                stage?.map?.setFuel(fuelPins)
+                stage?.map?.setFuel(fuelPins, prefs.ranges)
             }.onFailure { fuelAt = null }
         }
     }
