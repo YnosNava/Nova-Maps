@@ -101,11 +101,14 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         val d = context.resources.displayMetrics.density
         fun px(dp: Int) = (dp * d).toInt()
         m.setStyle(
-            Style.Builder().fromJson(MapStyle.json(value))
-                .withImage("arrow", Icons.arrow(px(if (carScreen) 54 else 58))).withImage("dot", Icons.dot(px(30))).withImage("pin", Icons.pin(px(42)))
-                .withImage("toll", Icons.toll(px(30))).withImage("danger", Icons.danger(px(34))).withImage("fuel", Icons.pill(Icons.PANEL)).withImage("cheap", Icons.pill(0xFF0F5132.toInt()))
-                .withImage("stop", Icons.stop(px(14)))
-                .withImage("shield-a", Icons.pill(0xFFC62828.toInt())).withImage("shield-n", Icons.pill(0xFFC62828.toInt())).withImage("shield-d", Icons.pill(0xFFF7D046.toInt())),
+            Style.Builder().fromJson(MapStyle.json(value)).apply {
+                // La carte met l'image à l'échelle de sa densité : celle de cet écran-ci, pas du téléphone.
+                fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
+                image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
+                image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
+                image("fuel", Icons.pill(Icons.PANEL)); image("cheap", Icons.pill(0xFF0F5132.toInt()))
+                image("shield-a", Icons.pill(0xFFC62828.toInt())); image("shield-n", Icons.pill(0xFFC62828.toInt())); image("shield-d", Icons.pill(0xFFF7D046.toInt()))
+            },
         ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); pose?.let { place(it, false) } }
     }
 

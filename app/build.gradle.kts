@@ -36,7 +36,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            ndk { abiFilters += "arm64-v8a" }
+            // L'émulateur demande x86_64 : -PnovaAbi=x86_64.
+            ndk { abiFilters += project.findProperty("novaAbi")?.toString() ?: "arm64-v8a" }
         }
         debug { applicationIdSuffix = ".dev"; ndk { abiFilters += listOf("arm64-v8a", "x86_64") } }
     }
