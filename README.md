@@ -7,6 +7,8 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 
 ![Carburants, recherche sur la carte, guidage, transports et réglages](docs/telephone.jpg)
 
+![Prix en couleur, lignes ferrées et vue satellite](docs/calques.jpg)
+
 ## Ce qu'elle fait
 
 **Tous les trajets**

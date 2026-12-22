@@ -158,7 +158,6 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
         Row(Modifier.fillMaxWidth().height(56.dp).panel(Nova.Signal.copy(alpha = .35f)).clickable { vm.searchFor(Target.TO) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             Body("Où allez-vous ?", Modifier.weight(1f), color = Nova.Muted, size = 17.sp)
-            Mono("NOVA", color = Nova.Signal, size = 14.sp)
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
