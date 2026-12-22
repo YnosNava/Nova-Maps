@@ -71,6 +71,11 @@ class CoreTest {
         assertFalse("alternates" in q); assertEquals(3, Regex("\"lat\"").findAll(q).count())
     }
 
+    @Test fun `on reconnait l'itineraire deja suivi`() {
+        val rest = route.copy(path = Path(route.path.slice(700.0, route.length)))
+        assertTrue(rest.follows(route)); assertFalse(route.copy(path = Path(listOf(origin, offset(origin, 2000.0, 45.0), offset(origin, 4000.0, 20.0)))).follows(route))
+    }
+
     @Test fun `ordre des etapes`() {
         val l = listOf(0.0, 1000.0, 5000.0).map { offset(origin, it, 0.0) }
         assertEquals(2, Stops.bestIndex(l, offset(origin, 3000.0, 0.0))); assertEquals(1, Stops.bestIndex(l, offset(origin, 500.0, 0.0)))

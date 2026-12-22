@@ -127,6 +127,21 @@ class NovaViewModel : ViewModel() {
         private set
     /** Le panneau des étapes, pendant le guidage. */
     var stages by mutableStateOf(false)
+    /** Les autres itinéraires, pendant le guidage ; null : panneau fermé. 0 désigne l'itinéraire suivi. */
+    var others by mutableStateOf<Load<List<Route>>?>(null)
+        private set
+    var other by mutableStateOf(0)
+    private var comparing: Job? = null
+    fun compare() {
+        stages = false; other = 0; others = Load(busy = true)
+        comparing?.cancel()
+        comparing = viewModelScope.launch {
+            Repository.attempt { NavSession.others() }.onSuccess { others = Load(it) }.onFailure { others = Load(error = Repository.explain(it)) }
+        }
+    }
+    fun closeOthers() { comparing?.cancel(); others = null; other = 0 }
+    fun takeOther() { others?.value?.getOrNull(other - 1)?.let(NavSession::take); closeOthers() }
+
     var mode by mutableStateOf(TravelMode.CAR)
         private set
     var routes by mutableStateOf(Load<List<Route>>())

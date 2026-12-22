@@ -115,6 +115,12 @@ class TourTest {
             until("zones de danger", 60) { NavSession.state.value?.hazards?.isNotEmpty() == true }
             val r = NavSession.state.value!!.route
             drive(r, 0.0, 60.0, 8.0); Thread.sleep(3000); shot("04-guidage-ville")
+            // Les autres itinéraires, sans quitter le guidage.
+            ui { vm.compare() }; until("autres itinéraires", 40) { vm.others?.value != null }
+            assertTrue("aucun autre", vm.others!!.value!!.isNotEmpty()); Thread.sleep(3000); shot("04b-itineraires")
+            ui { vm.other = 1 }; Thread.sleep(2500); shot("04c-autre-choisi")
+            ui { vm.takeOther() }; Thread.sleep(3000); assertTrue("itinéraire pris", NavSession.state.value!!.route !== r && vm.others == null); shot("04d-pris")
+            ui { NavSession.take(r) }; until("zones de retour", 30) { NavSession.state.value?.hazards?.isNotEmpty() == true }
             // Approche d'une bifurcation d'autoroute avec voies.
             val split = r.steps.first { s -> s.sign?.isMotorway == true && r.lanes.any { it.along > s.along - 700 && it.along <= s.along + 30 } }
             val lane = r.lanes.last { it.along <= split.along + 30 }.along

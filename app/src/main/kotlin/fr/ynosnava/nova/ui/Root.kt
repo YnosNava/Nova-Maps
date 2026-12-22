@@ -65,7 +65,7 @@ fun NovaRoot(vm: NovaViewModel) {
             if (id.startsWith("station:")) vm.station = vm.stations.firstOrNull { it.id == id.removePrefix("station:") }
             else if (id.startsWith("place:")) vm.pointed = id.removePrefix("place:").toInt()
         }
-        map.onAlternate = { vm.selected = it }
+        map.onAlternate = { if (vm.others != null) vm.other = it else vm.selected = it }
         map.onIdle = { at, z -> center = at; zoom = z }
         onDispose { map.destroy() }
     }
@@ -86,14 +86,24 @@ fun NovaRoot(vm: NovaViewModel) {
     LaunchedEffect(fix, guidance, s == null) {
         val f = fix ?: return@LaunchedEffect
         if (s == null) vm.moved(f.at)
-        if (guidance != null) { map.moveTo(guidance.position, guidance.bearing, f.speed, true); map.setDriven(guidance.along) } else map.moveTo(f.at, f.bearing, f.speed, s != null)
+        if (guidance != null) { map.moveTo(guidance.position, guidance.bearing, f.speed, true); if (vm.other == 0) map.setDriven(guidance.along) } else map.moveTo(f.at, f.bearing, f.speed, s != null)
     }
-    LaunchedEffect(s?.route) { if (s != null) map.follow(true) }
+    LaunchedEffect(s?.route) { if (s != null) { vm.closeOthers(); map.follow(true) } }
+    LaunchedEffect(s == null) { if (s == null) vm.closeOthers() }
+    // Comparer : tout le trajet restant à l'écran, chaque itinéraire touchable.
+    val choices = if (s != null && vm.others != null) listOf(s.route) + vm.others?.value.orEmpty() else null
+    LaunchedEffect(vm.others) {
+        if (s == null) return@LaunchedEffect
+        if (choices == null) { map.follow(true); return@LaunchedEffect }
+        fun px(v: Int) = with(density) { v.dp.roundToPx() }
+        map.fit(s.route.path.slice(guidance?.along ?: 0.0, s.route.length) + choices.drop(1).flatMap { it.path.points }, px(40), px(190), px(40), px(200 + 72 * choices.size))
+    }
 
     val planning = vm.screen == Screen.PLAN || vm.screen == Screen.JOURNEY
     val routes = vm.routes.value.orEmpty()
-    LaunchedEffect(s?.route, s?.hazards, routes, vm.selected, vm.mode, vm.screen) {
+    LaunchedEffect(s?.route, s?.hazards, routes, vm.selected, vm.mode, vm.screen, vm.others, vm.other) {
         when {
+            choices != null -> map.setRoutes(choices, vm.other.coerceAtMost(choices.lastIndex))
             s != null -> map.setRoutes(listOf(s.route), 0, s.hazards)
             planning && vm.mode != TravelMode.TRANSIT -> map.setRoutes(routes, vm.selected)
             else -> map.setRoutes(emptyList(), 0)
@@ -109,7 +119,7 @@ fun NovaRoot(vm: NovaViewModel) {
         map.fit(points, px(40), px(if (vm.screen == Screen.JOURNEY) 130 else 180 + 46 * vm.stops.size.coerceAtMost(2)), px(40), if (vm.screen == Screen.JOURNEY) map.view.height / 2 + px(30) else (map.view.height * if (vm.stops.isEmpty()) .5f else .45f).toInt() + px(20))
     }
     LaunchedEffect(prefs.showFuel) { while (true) { vm.loadStations(); kotlinx.coroutines.delay(600_000) } }
-    val fuelOn = prefs.showFuel && zoom >= 6 && if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
+    val fuelOn = prefs.showFuel && vm.others == null && zoom >= 6 && if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
     LaunchedEffect(vm.stations, prefs.fuels, prefs.ranges, fuelOn, center, zoom) {
         val a = if (fuelOn) map.area() else null
         map.setFuel(if (a == null) emptyList() else withContext(Dispatchers.Default) { Fuels.pins(vm.stations, prefs.fuels, a.first, a.second) }, prefs.ranges)
@@ -136,13 +146,13 @@ fun NovaRoot(vm: NovaViewModel) {
         onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
     BackHandler(enabled = s != null || vm.station != null || vm.layers || vm.screen != Screen.MAP) {
-        when { vm.station != null -> vm.station = null; adding -> vm.back(); s != null && vm.stages -> vm.stages = false; vm.layers -> vm.layers = false; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
+        when { vm.station != null -> vm.station = null; adding -> vm.back(); s != null && vm.stages -> vm.stages = false; vm.others != null -> vm.closeOthers(); vm.layers -> vm.layers = false; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
     }
 
     Box(Modifier.fillMaxSize().background(Nova.Void)) {
         AndroidView({ map.view }, Modifier.fillMaxSize())
         when {
-            s != null && !onResults -> NavScreen(s, prefs, following, onStages = { vm.stages = true }, onRecenter = { map.follow(true) }, onOverview = {
+            s != null && !onResults -> NavScreen(s, prefs, following, onStages = { vm.stages = true }, onOthers = { vm.compare() }, onRecenter = { map.follow(true) }, onOverview = {
                 fun px(v: Int) = with(density) { v.dp.roundToPx() }
                 map.fit(s.route.path.slice(guidance?.along ?: 0.0, s.route.length), px(40), px(200), px(40), px(160))
             })
@@ -152,6 +162,7 @@ fun NovaRoot(vm: NovaViewModel) {
             vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, compass = { CompassButton({ bearing.doubleValue }, headingUp) { map.toggleOrientation() } }, onRecenter = { map.follow(true) })
         }
         if (s != null && vm.stages && !adding) StagesCard(s, Modifier.align(Alignment.BottomCenter), onAdd = { vm.searchFor(Target.STOP) }, onClose = { vm.stages = false })
+        if (s != null && vm.others != null && !adding) OthersCard(vm, s, Modifier.align(Alignment.BottomCenter))
         if (adding && vm.screen == Screen.SEARCH) SearchScreen(vm, prefs)
         if (s == null) when (vm.screen) {
             Screen.SEARCH -> SearchScreen(vm, prefs)

@@ -85,5 +85,11 @@ data class Route(
         return if (stops.isEmpty()) this else copy(steps = steps.mapIndexed { i, s -> if (s.turn == Turn.ARRIVE && i < steps.lastIndex) s.copy(road = names.getOrNull(n++) ?: s.road, ref = "", sign = null) else s })
     }
 
+    /** Ce tracé suit-il [other] presque partout ? */
+    fun follows(other: Route): Boolean {
+        val n = 40
+        return (0..n).count { (other.path.project(path.pointAt(length * it / n))?.offset ?: 1e9) < 60 } >= n - 1
+    }
+
     fun limitAt(along: Double): Int = limits.getOrElse(path.segmentAt(along)) { 0 }
 }

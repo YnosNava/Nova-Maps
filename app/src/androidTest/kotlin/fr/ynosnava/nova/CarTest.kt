@@ -76,6 +76,29 @@ class CarTest {
         val h = NavSession.state.value!!.hazards.first { it.start > 4000 }
         drive(h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("23-voiture-zone")
 
+        // La flèche avance sans à-coup : image après image, jamais un bond.
+        val car = fr.ynosnava.nova.map.NovaMapDebug.car!!
+        val seen = ArrayList<Pair<Long, LatLon>>()
+        inst.runOnMainSync { car.onFrame = { seen += System.nanoTime() / 1_000_000 to it } }
+        drive(h.start - 380, h.start - 180, 25.0)
+        inst.runOnMainSync { car.onFrame = null }
+        val hops = seen.zipWithNext { a, b -> (b.first - a.first) to distance(a.second, b.second) }.drop(5)
+        // À 25 m/s, l'ancien défaut donnait un bond de 25 m à chaque point GPS. L'émulateur, lui, peut rater des images.
+        val far = hops.count { it.second > 10 }; val inTiny = hops.filter { it.second < 5 }.sumOf { it.second } / hops.sumOf { it.second }
+        val report = "${hops.size} images, $far bonds, ${(inTiny * 100).toInt()} % du chemin en pas de moins de 5 m, plus grand ${hops.maxOf { it.second }} m ; " + hops.filter { it.second > 5 }.joinToString { "${it.second.toInt()} m en ${it.first} ms" }
+        android.util.Log.w("Nova", "fluidité : $report")
+        assertTrue(report, hops.size > 40 && far <= 2 && inTiny > .6)
+
+        // Les autres itinéraires, sans quitter le trajet.
+        val before = NavSession.state.value!!.route
+        tap((host.template() as NavigationTemplate).actionStrip!!.actions.first { it.title.toString() == "Itinéraires" })
+        val others = wait("autres itinéraires") { (host.template() as? RoutePreviewNavigationTemplate)?.takeIf { it.itemList != null } }
+        Thread.sleep(4000); shot("26-voiture-itineraires")
+        tap(others.navigateAction!!)
+        wait("nouvel itinéraire") { NavSession.state.value?.route?.takeIf { it !== before } }
+        assertTrue(host.navigating); inst.runOnMainSync { NavSession.take(before) }
+        wait("zones") { NavSession.state.value?.hazards?.takeIf { it.isNotEmpty() } }; push(Fix(r.path.pointAt(h.start - 400), 6.0, r.path.bearingAt(h.start - 400), 4.0, 0)); Thread.sleep(3000)
+
         // Les boutons + et − : le niveau tient quand la vitesse change, et la flèche reste suivie.
         val map = fr.ynosnava.nova.map.NovaMapDebug.car!!
         fun level(): Double { var z = 0.0; inst.runOnMainSync { z = map.map!!.cameraPosition.zoom }; return z }

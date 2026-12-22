@@ -29,7 +29,7 @@ import java.time.format.DateTimeFormatter
 val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit, onStages: () -> Unit) {
+fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit, onStages: () -> Unit, onOthers: () -> Unit) {
     val g = s.guidance
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
         Banner(s)
@@ -43,6 +43,7 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Itinéraires", color = Nova.Ink, onClick = onOthers)
                 Action("Étapes", color = Nova.Ink, onClick = onStages)
                 if (!following) Action("Recentrer", filled = true, onClick = onRecenter) else Action("Vue d'ensemble", color = Nova.Ink, onClick = onOverview)
             }
@@ -149,4 +150,33 @@ fun StagesCard(s: NavState, modifier: Modifier, onAdd: () -> Unit, onClose: () -
         onMove = { a, b -> NavSession.revise(Stops.move(points, a, b)) }, onRemove = { i -> NavSession.revise(points.filterIndexed { k, _ -> k != i }) })
     if (s.stops.size < Stops.MAX) AddStage(onClick = onAdd)
     if (s.rerouting) Body("Nouvel itinéraire…", Modifier.padding(start = 10.dp, top = 4.dp), color = Nova.Muted, size = 13.sp)
+}
+
+/** Les autres itinéraires en bleu foncé sur la carte, comparés à celui que l'on suit. */
+@Composable
+fun OthersCard(vm: NovaViewModel, s: NavState, modifier: Modifier) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(12.dp)) {
+    val load = vm.others ?: return@Column
+    val left = s.guidance?.remainingTime ?: s.route.duration
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Mono("Itinéraires", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.closeOthers() } }
+    Spacer(Modifier.height(8.dp))
+    Choice("Actuel", s.route, left, s.guidance?.remainingDistance ?: s.route.length, null, vm.other == 0) { vm.other = 0 }
+    Status(load, "Aucun autre itinéraire d'ici.") { list ->
+        list.forEachIndexed { i, r -> Spacer(Modifier.height(8.dp)); Choice(null, r, r.duration, r.length, ((r.duration - left) / 60).let { Math.round(it).toInt() }, vm.other == i + 1) { vm.other = i + 1 } }
+    }
+    if (vm.other > 0) { Spacer(Modifier.height(10.dp)); Action("Prendre celui-ci", Modifier.fillMaxWidth(), filled = true) { vm.takeOther() } }
+}
+
+@Composable
+private fun Choice(tag: String?, r: Route, time: Double, length: Double, gap: Int?, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Signal.copy(alpha = .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Mono(formatDuration(time), size = 18.sp)
+        val toll = if (r.mode != TravelMode.CAR) null else if (r.hasTollRoad) "péage" else "sans péage"
+        Body(listOfNotNull(tag, r.via.takeIf { it.isNotBlank() }?.let { "par $it" }, toll).joinToString(" · "), color = Nova.Muted, size = 13.sp, lines = 1)
+    }
+    Column(horizontalAlignment = Alignment.End) {
+        if (gap != null) Mono(if (gap == 0) "pareil" else if (gap > 0) "+$gap min" else "−${-gap} min", size = 15.sp, color = if (gap > 0) Nova.Warn else Nova.Online)
+        Body(formatDistance(length), color = Nova.Muted, size = 13.sp)
+    }
 }

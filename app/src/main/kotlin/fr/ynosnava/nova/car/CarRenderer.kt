@@ -118,8 +118,8 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         val g = s?.guidance
         val p = preview
         st.map.fixedZoom = Settings.now.carZoom
-        if (s != null) st.map.setRoutes(listOf(s.route), 0, s.hazards) else if (p != null) st.map.setRoutes(p.first, p.second) else st.map.setRoutes(emptyList(), 0)
-        if (g != null && fix != null) { st.map.moveTo(g.position, g.bearing, fix.speed, true); st.map.setDriven(g.along) }
+        if (p != null) st.map.setRoutes(p.first, p.second) else if (s != null) st.map.setRoutes(listOf(s.route), 0, s.hazards) else st.map.setRoutes(emptyList(), 0)
+        if (g != null && fix != null) { st.map.moveTo(g.position, g.bearing, fix.speed, true); if (p == null) st.map.setDriven(g.along) }
         else if (fix != null) st.map.moveTo(fix.at, fix.bearing, fix.speed, fix.speed > 3)
         st.hud.set(s?.let { it.speed } ?: fix?.speed ?: 0.0, g?.limit ?: if (s == null) NavSession.freeDrive.value.limit else 0,
             if (g != null) g.hazard else if (s == null && NavSession.freeDrive.value.inZone) 0.0 else null,

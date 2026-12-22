@@ -127,6 +127,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
             strip.addAction(Action.Builder().setTitle("Rechercher").setOnClickListener { screenManager.push(FindScreen(carContext, renderer)) }.build())
             strip.addAction(Action.Builder().setTitle("Lieux").setOnClickListener { screenManager.push(PlacesScreen(carContext, renderer)) }.build())
         } else strip.addAction(Action.Builder().setTitle(if (g?.arrived == true) "Terminer" else "Arrêter").setOnClickListener { NavSession.stop() }.build())
+        if (s != null && g?.arrived != true) strip.addAction(Action.Builder().setTitle("Itinéraires").setOnClickListener { screenManager.push(OthersScreen(carContext, renderer)) }.build())
         if (!renderer.following) strip.addAction(Action.Builder().setTitle("Recentrer").setOnClickListener { renderer.recenter(); invalidate() }.build())
         val t = NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(Icons.PANEL, Icons.PANEL))
         // Une action de carte n'a droit qu'à une icône ; l'hôte les range lui-même au bord.
@@ -185,6 +186,14 @@ class PlacesScreen(context: CarContext, private val renderer: CarRenderer) : Scr
     }
 }
 
+private fun title(r: Route): CharSequence = SpannableString("  · " + (r.via.ifBlank { "Itinéraire" })).apply {
+    setSpan(DurationSpan.create(Duration.ofSeconds(r.duration.toLong())), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+}
+
+private fun detail(r: Route, more: String = ""): CharSequence = SpannableString("  · " + (if (r.tolls.isNotEmpty() || r.hasTollRoad) "Péage" else "Sans péage") + more).apply {
+    setSpan(DistanceSpan.create(metres(r.length)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+}
+
 /** Les itinéraires, leur durée et leurs péages, avant de démarrer. */
 class PreviewScreen(context: CarContext, private val renderer: CarRenderer, private val to: Place) : Screen(context) {
     private var routes: List<Route>? = null
@@ -212,14 +221,6 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
         }
     }
 
-    private fun title(r: Route): CharSequence = SpannableString("  · " + (r.via.ifBlank { "Itinéraire" })).apply {
-        setSpan(DurationSpan.create(Duration.ofSeconds(r.duration.toLong())), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    }
-
-    private fun detail(r: Route): CharSequence = SpannableString("  · " + if (r.tolls.isNotEmpty() || r.hasTollRoad) "Péage" else "Sans péage").apply {
-        setSpan(DistanceSpan.create(metres(r.length)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
-    }
-
     override fun onGetTemplate(): Template {
         error?.let { return MessageTemplate.Builder(it).setTitle(to.name).setHeaderAction(Action.BACK).addAction(Action.Builder().setTitle("Réessayer").setOnClickListener { load(); invalidate() }.build()).build() }
         @Suppress("DEPRECATION")
@@ -229,5 +230,35 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
         return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r)).build()) } }
             .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
             .setNavigateAction(Action.Builder().setTitle("Démarrer").setOnClickListener { list.getOrNull(selected)?.let { NavSession.start(it, to); screenManager.popToRoot() } }.build()).build()
+    }
+}
+
+/** Pendant un trajet : les autres façons d'arriver, comparées à l'itinéraire suivi. */
+class OthersScreen(context: CarContext, private val renderer: CarRenderer) : Screen(context) {
+    private var routes: List<Route>? = null
+    private var note: String? = null
+    private var selected = 0
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) = renderer.endPreview() })
+        lifecycleScope.launch {
+            Repository.attempt { NavSession.others() }
+                .onSuccess { if (it.isEmpty()) note = "Aucun autre itinéraire d'ici." else { routes = it; renderer.showPreview(it, 0) } }.onFailure { note = Repository.explain(it) }
+            invalidate()
+        }
+    }
+
+    override fun onGetTemplate(): Template {
+        val s = NavSession.state.value
+        val title = "Itinéraires"
+        if (s == null) note = "Le trajet est terminé."
+        note?.let { return MessageTemplate.Builder(it).setTitle(title).setHeaderAction(Action.BACK).addAction(Action.Builder().setTitle("Retour").setOnClickListener { screenManager.pop() }.build()).build() }
+        val t = RoutePreviewNavigationTemplate.Builder().setTitle(title).setHeaderAction(Action.BACK)
+        val list = routes ?: return t.setLoading(true).build()
+        val left = s?.guidance?.remainingTime ?: s?.route?.duration ?: 0.0
+        fun gap(r: Route) = Math.round((r.duration - left) / 60).let { if (it == 0L) " · pareil" else if (it > 0) " · +$it min" else " · −${-it} min" }
+        return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r, gap(r))).build()) } }
+            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
+            .setNavigateAction(Action.Builder().setTitle("Prendre celui-ci").setOnClickListener { list.getOrNull(selected)?.let(NavSession::take); screenManager.popToRoot() }.build()).build()
     }
 }

@@ -125,6 +125,30 @@ object NavSession {
         }
     }
 
+    /** Les autres façons d'arriver, depuis ici. L'itinéraire suivi n'y est pas. */
+    suspend fun others(): List<Route> {
+        val s = nav.value ?: return emptyList()
+        val fix = LocationSource.fix.value ?: return emptyList()
+        val o = Settings.now.options
+        suspend fun ask(x: RouteOptions, n: Int) = Repository.routes(fix.at, s.destination.at, s.route.mode, x, fix.bearing, n, s.stops)
+        val found = ask(o, 2).toMutableList()
+        // Le serveur en donne peu avec des étapes ou sur un court trajet : on varie alors les règles.
+        if (s.route.mode == TravelMode.CAR && found.count { !it.follows(s.route) } < 2) for (x in listOf(o.copy(avoidTolls = true), o.copy(avoidHighways = true))) {
+            if (x != o) Repository.attempt { ask(x, 0) }.onSuccess { found += it }
+        }
+        val kept = ArrayList<Route>()
+        for (r in found) if (!r.follows(s.route) && kept.none { r.follows(it) }) kept += r
+        return kept.sortedBy { it.duration }.take(3)
+    }
+
+    /** Change d'itinéraire en route, sans toucher à l'arrivée ni aux étapes. */
+    fun take(route: Route) {
+        val s = nav.value ?: return
+        reroute?.cancel()
+        follow(route, s.destination, emptyList(), s.stops)
+        LocationSource.fix.value?.let(::onFix)
+    }
+
     /** Glisse une étape là où elle rallonge le moins le trajet. */
     fun addStop(p: Place) {
         val s = nav.value ?: return

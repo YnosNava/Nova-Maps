@@ -1,10 +1,9 @@
 package fr.ynosnava.nova.map
 
-import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.Choreographer
 import android.graphics.Color
-import android.view.animation.LinearInterpolator
 import fr.ynosnava.nova.core.*
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
@@ -81,10 +80,15 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     private var journey: Journey? = null
     private var markers: List<Marker> = emptyList()
 
-    private class Pose(val at: LatLon, val bearing: Double, val cameraBearing: Double, val zoom: Double, val tilt: Double)
+    private data class Pose(val at: LatLon, val bearing: Double, val cameraBearing: Double, val zoom: Double, val tilt: Double)
     private var pose: Pose? = null
     private var navigating = false
-    private var animator: ValueAnimator? = null
+    /** Ce que la flèche montre à cet instant : tout mouvement repart de là, jamais de son but. */
+    private var shown: Pair<LatLon, Double>? = null
+    private var lastMove = 0L
+    private var pace = 1000.0
+    /** Pour les essais : chaque image dessinée. */
+    internal var onFrame: ((LatLon) -> Unit)? = null
 
     init {
         view.onCreate(null); view.onStart(); view.onResume()
@@ -113,7 +117,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     init { if (carScreen) NovaMapDebug.car = this else NovaMapDebug.last = this }
 
-    fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; if (NovaMapDebug.car === this) NovaMapDebug.car = null; animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
+    fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; if (NovaMapDebug.car === this) NovaMapDebug.car = null; halt(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
 
     fun setLook(value: Boolean, photo: Boolean = false) {
         if (night == value && satellite == photo) return
@@ -185,13 +189,19 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     fun setRoutes(list: List<Route>, index: Int, zones: List<Hazard> = emptyList()) {
         if (list === routes && index == selected && zones === hazards) return
-        if (list.getOrNull(index) !== routes.getOrNull(selected)) driven = 0.0
+        if (list.getOrNull(index) !== routes.getOrNull(selected)) { driven = 0.0; heard = 0.0 }
         routes = list; selected = index; hazards = zones
         drawRoutes(); drawMarkers()
     }
 
     /** Efface la partie déjà parcourue, par pas de 10 m pour ménager le téléphone. */
-    fun setDriven(along: Double) { if (kotlin.math.abs(along - driven) > 10) { driven = along; drawRoutes() } }
+    fun setDriven(along: Double) {
+        // Un point de retard : la flèche est encore en chemin, le tracé ne doit pas s'effacer devant elle.
+        if (along == heard) return
+        val late = minOf(heard, along); heard = along
+        if (kotlin.math.abs(late - driven) > 10) { driven = late; drawRoutes() }
+    }
+    private var heard = 0.0
 
     private fun drawRoutes() {
         val r = routes.getOrNull(selected)
@@ -313,7 +323,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         val p = pose
         if (p != null) pose = aim(p.at, p.bearing, p.zoom)
         if (following) pose?.let { place(it, true) }
-        else { animator?.cancel(); m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400) }
+        else { halt(); m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400) }
     }
 
     /** L'orientation du téléphone ; elle ne sert qu'hors trajet. */
@@ -321,8 +331,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         if (!headingUp || navigating) return
         live = deg
         val m = map ?: return
-        // Une animation en cours lira la nouvelle valeur toute seule.
-        if (following && animator?.isRunning != true && style != null) m.moveCamera(CameraUpdateFactory.bearingTo(deg))
+        // Une animation en cours lira aussi la nouvelle valeur, à sa prochaine image.
+        if (following && style != null) m.moveCamera(CameraUpdateFactory.bearingTo(deg))
     }
 
     private fun aim(at: LatLon, b: Double, zoom: Double) = Pose(at, b, if (!headingUp) 0.0 else if (navigating) b else live ?: b, zoom, if (navigating && headingUp) 52.0 else 0.0)
@@ -351,11 +361,20 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         if (changed) turn(navigation)
         val b = bearing ?: pose?.bearing ?: 0.0
         val z = when { !navigation -> 15.5; speed > 27 -> 15.2; speed > 16 -> 16.0; speed > 8 -> 16.8; else -> 17.4 }
-        pose.let { old ->
-            val next = aim(at, b, fixedZoom ?: if (carScreen) z - 0.6 else z)
-            pose = next
-            place(next, !changed && old != null && distance(old.at, at) < 400, old)
+        val old = pose
+        val next = aim(at, b, fixedZoom ?: if (carScreen) z - 0.6 else z)
+        // La voiture reçoit plusieurs nouvelles par point GPS. Une position inchangée ne doit rien interrompre.
+        if (old != null && !changed && next == old) return
+        val moved = old == null || old.at != at
+        if (moved) {
+            // Le rythme réel du GPS : le mouvement dure jusqu'au point suivant, sans pause ni saut.
+            val now = System.nanoTime() / 1_000_000
+            val gap = now - lastMove
+            if (gap in 200..2500) pace += (gap - pace) * .3
+            lastMove = now
         }
+        pose = next
+        place(next, !changed && old != null && distance(old.at, at) < 400, if (moved) (pace * 1.08).toLong() else 500)
     }
 
     private fun padding(): DoubleArray {
@@ -363,43 +382,49 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         return when { !navigating || !headingUp -> doubleArrayOf(0.0, 0.0, 0.0, 0.0); carScreen -> doubleArrayOf(w * 0.28, h * 0.42, 0.0, 0.0); else -> doubleArrayOf(0.0, h * 0.45, 0.0, 0.0) }
     }
 
-    private fun place(to: Pose, smooth: Boolean, from: Pose? = null) {
-        animator?.cancel()
+    private fun place(to: Pose, smooth: Boolean, time: Long = 400) {
+        halt()
         val m = map ?: return
         if (style == null) return
         val icon = if (navigating) "arrow" else "dot"
         val pad = padding()
         fun frame(p: LatLon, bearing: Double, cam: Double, zoom: Double, tilt: Double) {
+            shown = p to bearing; onFrame?.invoke(p)
             source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", bearing) })
             if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(if (headingUp && !navigating) live ?: cam else cam).zoom(zoom).tilt(tilt).padding(pad).build()))
         }
         if (!smooth) { frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }
-        val start = from ?: to
+        val (at0, bearing0) = shown ?: (to.at to to.bearing)
         val camera = m.cameraPosition
         val cam0 = camera.bearing; val zoom0 = camera.zoom; val tilt0 = camera.tilt
         fun mid(a: Double, b: Double, t: Double) = (a + Compass.turn(a, b) * t + 360) % 360
-        animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 950; interpolator = LinearInterpolator()
-            var last = 0L
-            addUpdateListener { a ->
-                val t = (a.animatedValue as Float).toDouble()
+        val begin = System.nanoTime()
+        var last = 0L
+        // Notre propre horloge : celle d'Android s'arrête quand on désactive les animations du système.
+        motion = object : Choreographer.FrameCallback {
+            override fun doFrame(ignored: Long) {
+                if (motion !== this) return
                 val now = System.nanoTime()
+                val t = ((now - begin) / 1e6 / time).coerceIn(0.0, 1.0)
                 // 30 images par seconde suffisent : la batterie dure plus longtemps.
-                if (t < 1 && now - last < 30_000_000) return@addUpdateListener
-                last = now
-                val p = LatLon(start.at.lat + (to.at.lat - start.at.lat) * t, start.at.lon + (to.at.lon - start.at.lon) * t)
-                frame(p, mid(start.bearing, to.bearing, t), mid(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
+                if (t >= 1 || now - last >= 30_000_000) {
+                    last = now
+                    val p = LatLon(at0.lat + (to.at.lat - at0.lat) * t, at0.lon + (to.at.lon - at0.lon) * t)
+                    frame(p, mid(bearing0, to.bearing, t), mid(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
+                }
+                if (t < 1) Choreographer.getInstance().postFrameCallback(this) else motion = null
             }
-            start()
-        }
+        }.also { Choreographer.getInstance().postFrameCallback(it) }
     }
+    private var motion: Choreographer.FrameCallback? = null
+    private fun halt() { motion?.let { Choreographer.getInstance().removeFrameCallback(it) }; motion = null }
 
     /** Cadre tout un trajet. Les marges sont en pixels. */
     fun fit(points: List<LatLon>, left: Int, top: Int, right: Int, bottom: Int) {
         val m = map ?: return
         if (points.size < 2) return
         follow(false)
-        animator?.cancel()
+        halt()
         val bounds = LatLngBounds.Builder().includes(points.map { it.lng() }).build()
         m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).padding(0.0, 0.0, 0.0, 0.0).build()))
         runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 600) }
