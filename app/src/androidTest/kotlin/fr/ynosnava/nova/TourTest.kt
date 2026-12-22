@@ -49,15 +49,14 @@ class TourTest {
             inst.uiAutomation.executeShellCommand("cmd uimode night yes").close()
             for ((z, n) in listOf(13.0 to "a", 11.0 to "b", 9.0 to "c")) { ui { NovaMapDebug.last?.center(paris, z) }; Thread.sleep(7000); shot("01$n-carburant") }
 
-            ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.type("gare de lyon paris") }
-            until("recherche") { !vm.results.value.isNullOrEmpty() }; Thread.sleep(1500); shot("02-recherche")
-
             ui { vm.station = vm.stations.first { Fuel.GPL in it.prices && Fuel.E10 in it.prices } }; Thread.sleep(1500); shot("01d-station"); ui { vm.station = null }
             // Un seuil modifié change la couleur, sans toucher aux autres carburants.
             ui { Settings.update { it.copy(ranges = mapOf(Fuel.GPL to PriceRange(1.3, 1.5))) } }; Thread.sleep(3000); shot("01e-seuils")
             assertTrue(Settings.now.range(Fuel.GPL).level(1.2) == PriceLevel.LOW && Settings.now.range(Fuel.E10) == Fuel.E10.range)
             ui { Settings.init(act) }; assertTrue("seuil gardé", Settings.now.range(Fuel.GPL) == PriceRange(1.3, 1.5))
             ui { Settings.update { it.copy(ranges = emptyMap()) } }
+            ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.type("gare de lyon paris") }
+            until("recherche") { !vm.results.value.isNullOrEmpty() }; Thread.sleep(1500); shot("02-recherche")
 
             // Burger King : sur la carte, puis ailleurs.
             ui { vm.type("burger king") }; until("burger king") { !vm.results.value.isNullOrEmpty() && !vm.results.busy }
