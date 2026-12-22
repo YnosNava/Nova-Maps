@@ -3,7 +3,7 @@ name: APK
 # Comme fair-auto : poser une étiquette v… publie une version. Les autres envois ne font que vérifier.
 on:
   push:
-    branches: [main, atelier]
+    branches: [main]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -42,4 +42,10 @@ jobs:
       - name: Publier la version
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: "${{ github.token }}" }
-        run: gh release create "$GITHUB_REF_NAME" nova-auto.apk --verify-tag --prerelease --generate-notes --title "Nova-Auto $GITHUB_REF_NAME" --notes-file NOTES.md
+        run: |
+          # Étiquette posée depuis la page « Releases » : la version existe déjà, on y joint l'APK.
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" nova-auto.apk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" nova-auto.apk --verify-tag --prerelease --title "Nova-Auto $GITHUB_REF_NAME" --notes-file NOTES.md
+          fi
