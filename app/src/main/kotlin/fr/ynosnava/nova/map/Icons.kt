@@ -85,7 +85,21 @@ object Icons {
         return Tag(draw(s, s) { val f = RectF(w, w, s - w, s - w); drawRoundRect(f, r, r, fill(back)); drawRoundRect(f, r, r, stroke(line, w)) }, r + w)
     }
 
-    /** Bulle de prix : ronde, pleine et claire, pour ne pas se confondre avec les étiquettes de routes. */
+    /** Bulle de prix : le trait des étiquettes de routes, avec une pointe posée sur la station. */
+    fun speech(px: Float, line: Int, back: Int = PANEL): Bitmap = draw((58 * px).toInt(), (46 * px).toInt()) {
+        scale(px, px)
+        val r = 9f; val l = 1.5f; val t = 1.5f; val e = 56.5f; val f = 37.5f; val m = 29f
+        val p = Path().apply {
+            moveTo(l + r, t); lineTo(e - r, t); arcTo(RectF(e - 2 * r, t, e, t + 2 * r), -90f, 90f)
+            lineTo(e, f - r); arcTo(RectF(e - 2 * r, f - 2 * r, e, f), 0f, 90f)
+            lineTo(m + 6f, f); lineTo(m, 44.5f); lineTo(m - 6f, f)
+            lineTo(l + r, f); arcTo(RectF(l, f - 2 * r, l + 2 * r, f), 90f, 90f)
+            lineTo(l, t + r); arcTo(RectF(l, t, l + 2 * r, t + 2 * r), 180f, 90f); close()
+        }
+        drawPath(p, fill(back)); drawPath(p, stroke(line, 1.5f))
+    }
+
+    /** Pastille pleine d'un résultat de recherche. */
     fun bubble(size: Int, color: Int): Bitmap = draw(size, size) {
         val c = size / 2f
         drawCircle(c, c, c * .97f, fill(VOID)); drawCircle(c, c, c * .9f, fill(color))

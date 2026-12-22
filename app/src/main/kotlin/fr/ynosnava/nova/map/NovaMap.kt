@@ -119,7 +119,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
                 image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
-                image("bubble", Icons.bubble(px(46), Icons.TEXT)); image("bubble-cheap", Icons.bubble(px(46), Icons.ONLINE))
+                image("bubble", Icons.speech(d, 0xFFC9CDDC.toInt())); image("bubble-cheap", Icons.speech(d, Icons.ONLINE, 0xFF10291C.toInt()))
                 image("place", Icons.bubble(px(34), Icons.SIGNAL)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
                     val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
@@ -153,9 +153,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             circleColor(switchCase(eq(get("icon"), literal("bubble-cheap")), color(Icons.ONLINE), color(Icons.TEXT))), circleStrokeColor(Icons.VOID), circleStrokeWidth(1f),
             circleRadius(interpolate(linear(), zoom(), stop(7, 1.4f), stop(11, 3f), stop(14, 5f)))), "markers")
         s.addLayerBelow(SymbolLayer("fuel-bubbles", "fuel").withProperties(
-            iconImage(get("icon")), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
+            iconImage(get("icon")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_CENTER), textOffset(arrayOf(0f, -2.1f)), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
             textField(format(formatEntry(get("fuel"), FormatOption.formatFontScale(0.72)), formatEntry(literal("\n")), formatEntry(get("label")))),
-            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(Icons.VOID)), "markers")
+            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(switchCase(eq(get("icon"), literal("bubble-cheap")), color(Icons.ONLINE), color(Icons.TEXT)))), "markers")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }
