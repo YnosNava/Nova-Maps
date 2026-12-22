@@ -5,7 +5,7 @@
 Navigation libre pour Android, sans service Google, sans compte, sans pisteur.
 Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écran de la voiture.
 
-![Itinéraire, guidage, transports et remplacement d'une étape](docs/telephone.jpg)
+![Carburants, recherche sur la carte, guidage, transports et réglages](docs/telephone.jpg)
 
 ## Ce qu'elle fait
 
