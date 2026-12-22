@@ -1,33 +1,17 @@
-**Nova-Auto devient Nova-Maps.** Nouveau nom, nouveau logo, et une carte bien plus riche.
+Les mises à jour se font désormais **dans l'application**.
 
 ## Nouveautés
-
-### Carburants
-- Les prix s'affichent dans des bulles à pointe, posées sur les stations de toute la France.
-- Couleur selon vos seuils : vert, jaune ou rouge. Ils se règlent carburant par carburant.
-- Plusieurs carburants à la fois. Un trait épais désigne le moins cher à l'écran.
-
-### Calques
-- Vue satellite, avec les photos aériennes de l'IGN (France).
-- Lignes de métro, RER, Transilien et tramway d'Île-de-France, avec leurs couleurs officielles.
-- Carburants et lignes s'affichent ou se cachent d'un geste.
-
-### Recherche
-- Les résultats se voient sur la carte, pour choisir le bon.
-- Déplacez la carte, puis relancez la recherche dans la zone affichée.
-
-### Transports
-- Remplacements automatiques, par exemple le bus par le vélo, avec une durée maximale.
-
-### Réglages
-- Rangés par onglets : Général, Voiture, Transports, Sources.
+- **Mises à jour intégrées** : Nova-Maps signale la nouvelle version, la télécharge, vérifie son empreinte et l'installe. Plus besoin de passer par GitHub.
+- **Boussole** en haut à droite : elle montre le nord. Touchez-la pour caler la carte sur votre orientation, ou sur le nord. Elle s'efface pendant un trajet.
+- **Réglages** à gauche de la barre de recherche.
 
 ## Installation
-Téléchargez `nova-maps.apk` ci-dessous. Il se pose par-dessus la v0.1.0-alpha et garde vos réglages.
+Téléchargez `nova-maps.apk` ci-dessous. Il se pose par-dessus la version précédente et garde vos réglages.
+
+Depuis la v0.2.0-alpha, c'est la dernière fois que vous passez par le navigateur.
 
 Android 10 ou plus récent, processeur arm64.
 
 ## À savoir
 - Version d'essai : gardez un œil sur la route et sur les panneaux.
 - L'écran voiture a été essayé sur émulateur, pas encore dans une vraie voiture.
-- L'info trafic demande une clé Île-de-France Mobilités ou SNCF, ou votre relais.
