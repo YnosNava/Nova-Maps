@@ -64,6 +64,7 @@ fun NovaRoot(vm: NovaViewModel) {
     // La flèche en trajet, collée à la route ; le point sinon.
     LaunchedEffect(fix, guidance, s == null) {
         val f = fix ?: return@LaunchedEffect
+        if (s == null) vm.moved(f.at)
         if (guidance != null) { map.moveTo(guidance.position, guidance.bearing, f.speed, true); map.setDriven(guidance.along) } else map.moveTo(f.at, f.bearing, f.speed, s != null)
     }
     LaunchedEffect(s?.route) { if (s != null) map.follow(true) }

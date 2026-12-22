@@ -89,6 +89,10 @@ class NovaViewModel : ViewModel() {
         private set
     private var planning: Job? = null
     private val cache = HashMap<TravelMode, List<Route>>()
+    private var plannedFrom: LatLon? = null
+
+    /** Le GPS s'est ravisé depuis le calcul (premier signal lointain ou périmé) : on recommence. */
+    fun moved(at: LatLon) { if (screen == Screen.PLAN && from == null && plannedFrom?.let { distance(it, at) > 1000 } == true) refresh() }
 
     fun go(p: Place) {
         to = p
@@ -105,7 +109,7 @@ class NovaViewModel : ViewModel() {
     fun bike(on: Boolean) { withBike = on; journeys = Load(); plan() }
     fun swap() { val a = from; val b = to; if (b != null) { from = b; to = a ?: LocationSource.fix.value?.let { Place("Ma position", "", it.at) } ?: return; refresh() } }
 
-    fun refresh() { cache.clear(); durations.clear(); journeys = Load(); routes = Load(); plan() }
+    fun refresh() { plannedFrom = null; cache.clear(); durations.clear(); journeys = Load(); routes = Load(); plan() }
 
     private fun clearPlan() { planning?.cancel(); routes = Load(); journeys = Load(); cache.clear(); durations.clear(); from = null; to = null; time = null; journey = null; original = null }
 
@@ -119,6 +123,7 @@ class NovaViewModel : ViewModel() {
             var tries = 0
             while (start == null && tries++ < 20) { delay(500); start = LocationSource.fix.value?.at }
             if (start == null) { val e = "Position inconnue. Activez le GPS ou choisissez un départ."; routes = Load(error = e); journeys = Load(error = e); return@launch }
+            plannedFrom = start
             if (mode == TravelMode.TRANSIT) loadJourneys(start, end) else loadRoutes(start, end, mode)
             for (m in listOf(TravelMode.CAR, TravelMode.TRANSIT, TravelMode.BIKE, TravelMode.WALK)) {
                 if (m == mode || m in durations) continue
