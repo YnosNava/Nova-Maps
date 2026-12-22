@@ -1,0 +1,226 @@
+package fr.ynosnava.nova.car
+
+import android.content.Intent
+import android.text.SpannableString
+import android.text.Spanned
+import androidx.car.app.AppManager
+import androidx.car.app.CarContext
+import androidx.car.app.CarToast
+import androidx.car.app.Screen
+import androidx.car.app.model.*
+import androidx.car.app.navigation.NavigationManager
+import androidx.car.app.navigation.NavigationManagerCallback
+import androidx.car.app.navigation.model.*
+import androidx.car.app.navigation.model.Step as CarStep
+import androidx.car.app.navigation.model.Lane as CarLane
+import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import fr.ynosnava.nova.core.*
+import fr.ynosnava.nova.core.Place
+import fr.ynosnava.nova.data.Repository
+import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.map.Icons
+import fr.ynosnava.nova.nav.LocationSource
+import fr.ynosnava.nova.nav.NavSession
+import fr.ynosnava.nova.nav.NavState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Duration
+import java.time.ZonedDateTime
+
+private fun metres(m: Double): Distance = when {
+    m < 975 -> Distance.create(if (m < 250) (m / 10).toInt() * 10.0 else (m / 50).toInt() * 50.0, Distance.UNIT_METERS)
+    m < 9950 -> Distance.create(m / 1000, Distance.UNIT_KILOMETERS_P1)
+    else -> Distance.create(m / 1000, Distance.UNIT_KILOMETERS)
+}
+
+private fun icon(b: android.graphics.Bitmap) = CarIcon.Builder(IconCompat.createWithBitmap(b)).build()
+
+/** L'écran de conduite : la carte, et le guidage quand un trajet est lancé. */
+class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Screen(context) {
+    private val navigation = context.getCarService(NavigationManager::class.java)
+    private var announced = false
+    private var key: Any? = null
+
+    init {
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onCreate(owner: LifecycleOwner) {
+                navigation.setNavigationManagerCallback(object : NavigationManagerCallback {
+                    override fun onStopNavigation() = NavSession.stop()
+                })
+                renderer.onFollowChange = { invalidate() }
+                lifecycleScope.launch { NavSession.state.collect(::onNav) }
+            }
+            override fun onResume(owner: LifecycleOwner) = renderer.endPreview()
+            override fun onDestroy(owner: LifecycleOwner) { if (announced) runCatching { navigation.navigationEnded() }; runCatching { navigation.clearNavigationManagerCallback() } }
+        })
+    }
+
+    /** « Aller à… » demandé par la voix ou une autre appli. */
+    fun open(intent: Intent) {
+        if (intent.action != CarContext.ACTION_NAVIGATE) return
+        val body = intent.data?.schemeSpecificPart ?: return
+        val c = body.substringBefore('?').split(',').mapNotNull { it.toDoubleOrNull() }
+        if (c.size == 2 && c[0] != 0.0) lifecycleScope.launch { screenManager.push(PreviewScreen(carContext, renderer, Repository.reverse(LatLon(c[0], c[1])))) }
+        else body.substringAfter("q=", "").replace('+', ' ').takeIf { it.isNotBlank() }?.let { screenManager.push(FindScreen(carContext, renderer, it)) }
+    }
+
+    private fun onNav(s: NavState?) {
+        if (s != null && !announced) { announced = true; runCatching { navigation.navigationStarted() } }
+        if (s == null && announced) { announced = false; runCatching { navigation.navigationEnded() } }
+        val g = s?.guidance
+        if (s != null && g?.next != null) runCatching { navigation.updateTrip(trip(s, g)) }
+        // On ne redessine que si le conducteur verrait une différence.
+        val now = listOf(s?.route, s?.rerouting, s?.problem, g?.next, g?.nextDistance?.let(::formatDistance), g?.lanes, g?.arrived, g?.remainingTime?.let { (it / 60).toInt() })
+        if (now != key) { key = now; invalidate() }
+    }
+
+    private fun trip(s: NavState, g: Guidance): Trip = Trip.Builder()
+        .addStep(step(g.next!!, g.lanes), estimate(g.nextDistance, (g.remainingTime - s.route.steps.dropWhile { it !== g.next }.sumOf { it.duration }).coerceAtLeast(0.0)))
+        .addDestination(Destination.Builder().setName(s.destination.name).build(), estimate(g.remainingDistance, g.remainingTime))
+        .setCurrentRoad(g.road.ifBlank { " " }).build()
+
+    private fun estimate(m: Double, seconds: Double) = TravelEstimate.Builder(metres(m), ZonedDateTime.now().plusSeconds(seconds.toLong()))
+        .setRemainingTimeSeconds(seconds.toLong()).setRemainingTimeColor(CarColor.GREEN).build()
+
+    private fun maneuver(st: Step): Maneuver {
+        val type = when (st.turn) {
+            Turn.DEPART -> Maneuver.TYPE_DEPART; Turn.STRAIGHT -> Maneuver.TYPE_STRAIGHT; Turn.SLIGHT_LEFT -> Maneuver.TYPE_TURN_SLIGHT_LEFT; Turn.LEFT -> Maneuver.TYPE_TURN_NORMAL_LEFT
+            Turn.SHARP_LEFT -> Maneuver.TYPE_TURN_SHARP_LEFT; Turn.UTURN -> Maneuver.TYPE_U_TURN_LEFT; Turn.SLIGHT_RIGHT -> Maneuver.TYPE_TURN_SLIGHT_RIGHT; Turn.RIGHT -> Maneuver.TYPE_TURN_NORMAL_RIGHT
+            Turn.SHARP_RIGHT -> Maneuver.TYPE_TURN_SHARP_RIGHT; Turn.FORK_LEFT -> Maneuver.TYPE_FORK_LEFT; Turn.FORK_RIGHT -> Maneuver.TYPE_FORK_RIGHT; Turn.EXIT_LEFT -> Maneuver.TYPE_OFF_RAMP_NORMAL_LEFT
+            Turn.EXIT_RIGHT -> Maneuver.TYPE_OFF_RAMP_NORMAL_RIGHT; Turn.MERGE -> Maneuver.TYPE_MERGE_SIDE_UNSPECIFIED
+            Turn.ROUNDABOUT -> if (st.roundaboutExit != null) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW else Maneuver.TYPE_ROUNDABOUT_ENTER_CCW
+            Turn.FERRY -> Maneuver.TYPE_FERRY_BOAT; Turn.ARRIVE -> Maneuver.TYPE_DESTINATION
+        }
+        return Maneuver.Builder(type).setIcon(icon(Icons.turn(st.turn, st.roundaboutExit, 128, Icons.TEXT))).apply {
+            if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(st.roundaboutExit!!.coerceAtLeast(1))
+        }.build()
+    }
+
+    private fun step(st: Step, lanes: LaneGroup?): CarStep = CarStep.Builder(st.headline).setManeuver(maneuver(st)).apply {
+        if (st.road.isNotBlank()) setRoad(st.road)
+        if (lanes != null && lanes.lanes.size <= 8) {
+            for (l in lanes.lanes) addLane(CarLane.Builder().apply { for (a in l.arrows.ifEmpty { listOf(LaneArrow.STRAIGHT) }) addDirection(LaneDirection.create(shape(a), l.good && (l.use == null || a == l.use))) }.build())
+            setLanesImage(icon(Icons.lanes(lanes.lanes, 96)))
+        }
+    }.build()
+
+    private fun shape(a: LaneArrow): Int = when (a) {
+        LaneArrow.LEFT -> LaneDirection.SHAPE_NORMAL_LEFT; LaneArrow.SLIGHT_LEFT -> LaneDirection.SHAPE_SLIGHT_LEFT; LaneArrow.SHARP_LEFT -> LaneDirection.SHAPE_SHARP_LEFT
+        LaneArrow.STRAIGHT -> LaneDirection.SHAPE_STRAIGHT; LaneArrow.SLIGHT_RIGHT -> LaneDirection.SHAPE_SLIGHT_RIGHT; LaneArrow.RIGHT -> LaneDirection.SHAPE_NORMAL_RIGHT
+        LaneArrow.SHARP_RIGHT -> LaneDirection.SHAPE_SHARP_RIGHT; LaneArrow.UTURN -> LaneDirection.SHAPE_U_TURN_LEFT
+    }
+
+    override fun onGetTemplate(): Template {
+        val s = NavSession.state.value
+        val g = s?.guidance
+        val strip = ActionStrip.Builder()
+        if (s == null) {
+            strip.addAction(Action.Builder().setTitle("Rechercher").setOnClickListener { screenManager.push(FindScreen(carContext, renderer)) }.build())
+            strip.addAction(Action.Builder().setTitle("Lieux").setOnClickListener { screenManager.push(PlacesScreen(carContext, renderer)) }.build())
+        } else strip.addAction(Action.Builder().setTitle(if (g?.arrived == true) "Terminer" else "Arrêter").setOnClickListener { NavSession.stop() }.build())
+        if (!renderer.following) strip.addAction(Action.Builder().setTitle("Recentrer").setOnClickListener { renderer.recenter(); invalidate() }.build())
+        val t = NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(Icons.PANEL, Icons.PANEL))
+        if (s == null) return t.build()
+        t.setNavigationInfo(when {
+            s.problem != null && s.guidance?.offRoute == true -> MessageInfo.Builder("Hors de l'itinéraire").setText(s.problem).build()
+            g?.arrived == true -> MessageInfo.Builder("Vous êtes arrivé").setText(s.destination.name).build()
+            g?.next == null || s.rerouting -> RoutingInfo.Builder().setLoading(true).build()
+            else -> RoutingInfo.Builder().setCurrentStep(step(g.next!!, g.lanes), metres(g.nextDistance)).apply { g.afterNext?.let { setNextStep(step(it, null)) } }.build()
+        })
+        if (g != null && !g.arrived) t.setDestinationTravelEstimate(estimate(g.remainingDistance, g.remainingTime))
+        return t.build()
+    }
+}
+
+private fun row(p: Place, onClick: () -> Unit): Row = Row.Builder().setTitle(p.name).apply {
+    val here = LocationSource.fix.value?.at
+    val away = here?.let { formatDistance(distance(it, p.at)) }
+    listOfNotNull(away, p.detail.ifBlank { null }).joinToString(" · ").takeIf { it.isNotBlank() }?.let { addText(it) }
+}.setOnClickListener(onClick).build()
+
+class FindScreen(context: CarContext, private val renderer: CarRenderer, private val initial: String = "") : Screen(context) {
+    private var results: List<Place> = Settings.now.recents.take(6)
+    private var busy = false
+    private var job: Job? = null
+
+    init { if (initial.isNotBlank()) find(initial, 0) }
+
+    private fun find(text: String, wait: Long) {
+        job?.cancel()
+        if (text.trim().length < 2) { results = Settings.now.recents.take(6); busy = false; invalidate(); return }
+        job = lifecycleScope.launch {
+            delay(wait)
+            busy = true; invalidate()
+            Repository.attempt { Repository.search(text.trim(), LocationSource.fix.value?.at) }.onSuccess { results = it.take(6) }
+                .onFailure { results = emptyList(); CarToast.makeText(carContext, Repository.explain(it), CarToast.LENGTH_LONG).show() }
+            busy = false; invalidate()
+        }
+    }
+
+    override fun onGetTemplate(): Template = SearchTemplate.Builder(object : SearchTemplate.SearchCallback {
+        override fun onSearchTextChanged(searchText: String) = find(searchText, 500)
+        override fun onSearchSubmitted(searchText: String) = find(searchText, 0)
+    }).setHeaderAction(Action.BACK).setSearchHint("Adresse, lieu, gare…").setInitialSearchText(initial).setShowKeyboardByDefault(initial.isBlank()).apply {
+        if (busy) setLoading(true) else setItemList(ItemList.Builder().setNoItemsMessage("Aucun lieu trouvé").apply { results.forEach { p -> addItem(row(p) { screenManager.push(PreviewScreen(carContext, renderer, p)) }) } }.build())
+    }.build()
+}
+
+class PlacesScreen(context: CarContext, private val renderer: CarRenderer) : Screen(context) {
+    override fun onGetTemplate(): Template {
+        val p = Settings.now
+        val list = (listOfNotNull(p.home, p.work) + p.recents).take(6)
+        return ListTemplate.Builder().setTitle("Lieux").setHeaderAction(Action.BACK)
+            .setSingleList(ItemList.Builder().setNoItemsMessage("Aucun lieu enregistré").apply { list.forEach { x -> addItem(row(x) { screenManager.push(PreviewScreen(carContext, renderer, x)) }) } }.build()).build()
+    }
+}
+
+/** Les itinéraires, leur durée et leurs péages, avant de démarrer. */
+class PreviewScreen(context: CarContext, private val renderer: CarRenderer, private val to: Place) : Screen(context) {
+    private var routes: List<Route>? = null
+    private var error: String? = null
+    private var selected = 0
+    private var noToll = Settings.now.options.avoidTolls
+    private var job: Job? = null
+
+    init {
+        load()
+        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) = renderer.endPreview() })
+    }
+
+    private fun load() {
+        routes = null; error = null; selected = 0
+        job?.cancel()
+        job = lifecycleScope.launch {
+            var from = LocationSource.fix.value
+            var tries = 0
+            while (from == null && tries++ < 20) { delay(500); from = LocationSource.fix.value }
+            if (from == null) error = "Position inconnue. Ouvrez Nova-Auto sur le téléphone et autorisez la position."
+            else Repository.attempt { Repository.routes(from.at, to.at, TravelMode.CAR, Settings.now.options.copy(avoidTolls = noToll), from.bearing, 2) }
+                .onSuccess { routes = it.take(3); renderer.showPreview(it.take(3), 0) }.onFailure { error = Repository.explain(it) }
+            invalidate()
+        }
+    }
+
+    private fun title(r: Route): CharSequence = SpannableString("  · " + (r.via.ifBlank { "Itinéraire" })).apply {
+        setSpan(DurationSpan.create(Duration.ofSeconds(r.duration.toLong())), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+    }
+
+    private fun detail(r: Route): CharSequence = SpannableString("  · " + if (r.tolls.isNotEmpty() || r.hasTollRoad) "Péage" else "Sans péage").apply {
+        setSpan(DistanceSpan.create(metres(r.length)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+    }
+
+    override fun onGetTemplate(): Template {
+        error?.let { return MessageTemplate.Builder(it).setTitle(to.name).setHeaderAction(Action.BACK).addAction(Action.Builder().setTitle("Réessayer").setOnClickListener { load(); invalidate() }.build()).build() }
+        @Suppress("DEPRECATION")
+        val t = RoutePreviewNavigationTemplate.Builder().setTitle(to.name).setHeaderAction(Action.BACK)
+            .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setTitle(if (noToll) "Avec péage" else "Sans péage").setOnClickListener { noToll = !noToll; load(); invalidate() }.build()).build())
+        val list = routes ?: return t.setLoading(true).build()
+        return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r)).build()) } }
+            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
+            .setNavigateAction(Action.Builder().setTitle("Démarrer").setOnClickListener { list.getOrNull(selected)?.let { NavSession.start(it, to); screenManager.popToRoot() } }.build()).build()
+    }
+}

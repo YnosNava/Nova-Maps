@@ -1,0 +1,263 @@
+package fr.ynosnava.nova.map
+
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.content.Context
+import android.graphics.Color
+import android.view.animation.LinearInterpolator
+import fr.ynosnava.nova.core.*
+import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.eq
+import org.maplibre.android.style.expressions.Expression.exponential
+import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.interpolate
+import org.maplibre.android.style.expressions.Expression.literal
+import org.maplibre.android.style.expressions.Expression.neq
+import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.LineString
+import org.maplibre.geojson.Point
+
+/** Une épingle de la carte. [id] revient au toucher. */
+data class Marker(val at: LatLon, val icon: String, val label: String = "", val id: String = "")
+
+private fun LatLon.lng() = LatLng(lat, lon)
+private fun LatLon.point() = Point.fromLngLat(lon, lat)
+private fun line(points: List<LatLon>) = LineString.fromLngLats(points.map { it.point() })
+
+/** La carte, commune au téléphone et à l'écran de la voiture. */
+@SuppressLint("ViewConstructor")
+class NovaMap(private val context: Context, private val carScreen: Boolean) {
+    val view: MapView = MapView(context, MapLibreMapOptions.createFromAttributes(context).textureMode(carScreen).attributionEnabled(false).logoEnabled(false).compassEnabled(false)
+        .camera(CameraPosition.Builder().target(LatLng(48.856, 2.347)).zoom(10.0).build()))
+    var map: MapLibreMap? = null
+        private set
+    private var style: Style? = null
+    private var night: Boolean? = null
+
+    /** La caméra suit-elle la position ? */
+    var following = true
+        private set
+    var onFollowChange: (Boolean) -> Unit = {}
+    var onMarker: (String) -> Unit = {}
+    var onLongPress: (LatLon) -> Unit = {}
+    var onIdle: (LatLon, Double) -> Unit = { _, _ -> }
+
+    private var routes: List<Route> = emptyList()
+    private var selected = 0
+    private var hazards: List<Hazard> = emptyList()
+    private var driven = 0.0
+    private var journey: Journey? = null
+    private var markers: List<Marker> = emptyList()
+
+    private class Pose(val at: LatLon, val bearing: Double, val cameraBearing: Double, val zoom: Double, val tilt: Double)
+    private var pose: Pose? = null
+    private var navigating = false
+    private var animator: ValueAnimator? = null
+
+    init {
+        view.onCreate(null); view.onStart(); view.onResume()
+        view.getMapAsync { m ->
+            map = m
+            m.uiSettings.isAttributionEnabled = false
+            m.uiSettings.isLogoEnabled = false
+            m.uiSettings.isCompassEnabled = false
+            m.setMaxPitchPreference(60.0)
+            m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow(false) }
+            m.addOnCameraIdleListener { m.cameraPosition.target?.let { onIdle(LatLon(it.latitude, it.longitude), m.cameraPosition.zoom) } }
+            m.addOnMapLongClickListener { onLongPress(LatLon(it.latitude, it.longitude)); true }
+            m.addOnMapClickListener { p ->
+                val at = m.projection.toScreenLocation(p)
+                val r = 24f
+                val hit = m.queryRenderedFeatures(android.graphics.RectF(at.x - r, at.y - r, at.x + r, at.y + r), "markers").firstOrNull { it.hasProperty("id") && it.getStringProperty("id").isNotEmpty() }
+                if (hit != null) onMarker(hit.getStringProperty("id"))
+                hit != null
+            }
+            night?.let { n -> night = null; setNight(n) }
+        }
+    }
+
+    fun destroy() { animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
+
+    fun setNight(value: Boolean) {
+        if (night == value) return
+        night = value
+        val m = map ?: return
+        style = null
+        val d = context.resources.displayMetrics.density
+        fun px(dp: Int) = (dp * d).toInt()
+        m.setStyle(
+            Style.Builder().fromJson(MapStyle.json(value))
+                .withImage("arrow", Icons.arrow(px(if (carScreen) 54 else 58))).withImage("dot", Icons.dot(px(30))).withImage("pin", Icons.pin(px(42)))
+                .withImage("toll", Icons.toll(px(30))).withImage("danger", Icons.danger(px(34))).withImage("fuel", Icons.pill(Icons.PANEL)).withImage("cheap", Icons.pill(0xFF0F5132.toInt()))
+                .withImage("stop", Icons.stop(px(14)))
+                .withImage("shield-a", Icons.pill(0xFFC62828.toInt())).withImage("shield-n", Icons.pill(0xFFC62828.toInt())).withImage("shield-d", Icons.pill(0xFFF7D046.toInt())),
+        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); pose?.let { place(it, false) } }
+    }
+
+    private fun decorate(s: Style) {
+        for (id in listOf("alt", "route", "zones", "legs", "markers", "puck")) s.addSource(GeoJsonSource(id))
+        val width = { a: Float, b: Float, c: Float -> interpolate(exponential(1.5f), zoom(), stop(6, a), stop(14, b), stop(18, c)) }
+        fun below(l: LineLayer) = if (s.getLayer("road-name") != null) s.addLayerBelow(l, "road-name") else s.addLayer(l)
+        fun lineLayer(id: String, source: String, color: Int, a: Float, b: Float, c: Float) = LineLayer(id, source).withProperties(
+            lineColor(color), lineWidth(width(a, b, c)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
+        below(lineLayer("alt-line", "alt", 0xFF5B6B86.toInt(), 3f, 7f, 16f))
+        below(lineLayer("route-casing", "route", 0xFF06404B.toInt(), 5f, 11f, 26f))
+        below(lineLayer("route-line", "route", Icons.SIGNAL, 3.4f, 8f, 20f))
+        below(lineLayer("zone-line", "zones", Icons.WARN, 3.4f, 8f, 20f))
+        below(LineLayer("legs-casing", "legs").withProperties(lineColor(Icons.VOID), lineWidth(width(4f, 9f, 16f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
+        below(LineLayer("legs-ride", "legs").withProperties(lineColor(get("color")), lineWidth(width(3f, 6f, 11f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
+        below(LineLayer("legs-street", "legs").withProperties(lineColor(get("color")), lineWidth(width(2f, 4.5f, 8f)), lineDasharray(arrayOf(0.6f, 1.4f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(eq(get("street"), literal(true))))
+        s.addLayer(SymbolLayer("markers", "markers").withProperties(
+            iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE),
+            textAllowOverlap(true), iconIgnorePlacement(false)).withFilter(neq(get("fit"), literal(true))))
+        s.addLayerBelow(SymbolLayer("prices", "markers").withProperties(
+            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(3f, 6f, 2f, 6f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
+        s.addLayer(SymbolLayer("puck", "puck").withProperties(
+            iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
+    }
+
+    private fun source(id: String) = style?.getSourceAs<GeoJsonSource>(id)
+
+    // --- Itinéraires ---
+
+    fun setRoutes(list: List<Route>, index: Int, zones: List<Hazard> = emptyList()) {
+        if (list === routes && index == selected && zones === hazards) return
+        if (list.getOrNull(index) !== routes.getOrNull(selected)) driven = 0.0
+        routes = list; selected = index; hazards = zones
+        drawRoutes(); drawMarkers()
+    }
+
+    /** Efface la partie déjà parcourue, par pas de 25 m pour ménager le téléphone. */
+    fun setDriven(along: Double) { if (kotlin.math.abs(along - driven) > 25) { driven = along; drawRoutes() } }
+
+    private fun drawRoutes() {
+        val r = routes.getOrNull(selected)
+        source("alt")?.setGeoJson(FeatureCollection.fromFeatures(routes.filterIndexed { i, _ -> i != selected }.map { Feature.fromGeometry(line(it.path.points)) }))
+        val rest = r?.path?.slice(driven, r.length).orEmpty()
+        source("route")?.setGeoJson(FeatureCollection.fromFeatures(if (rest.size > 1) listOf(Feature.fromGeometry(line(rest))) else emptyList()))
+        source("zones")?.setGeoJson(FeatureCollection.fromFeatures(if (r == null) emptyList() else hazards.filter { it.end > driven }.mapNotNull { h ->
+            r.path.slice(maxOf(h.start, driven), h.end).takeIf { it.size > 1 }?.let { Feature.fromGeometry(line(it)) }
+        }))
+    }
+
+    fun setJourney(value: Journey?) { if (value !== journey) { journey = value; drawJourney(); drawMarkers() } }
+
+    private fun drawJourney() {
+        source("legs")?.setGeoJson(FeatureCollection.fromFeatures(journey?.legs.orEmpty().filter { it.shape.size > 1 }.map { l ->
+            Feature.fromGeometry(line(l.shape)).apply {
+                addBooleanProperty("street", l.kind.street)
+                addStringProperty("color", if (l.kind.street) (if (l.kind == LegKind.BIKE) "#4ade80" else "#22d3ee") else l.color ?: "#8b8fa6")
+            }
+        }))
+    }
+
+    fun setMarkers(list: List<Marker>) { if (list != markers) { markers = list; drawMarkers() } }
+
+    private fun drawMarkers() {
+        val r = routes.getOrNull(selected)
+        val own = ArrayList<Marker>()
+        if (r != null) {
+            own += Marker(r.path.points.last(), "pin")
+            r.tolls.forEach { own += Marker(r.path.pointAt(it), "toll") }
+            hazards.forEach { own += Marker(r.path.pointAt(it.start), "danger") }
+        }
+        journey?.let { j ->
+            j.legs.last().to.at?.let { own += Marker(it, "pin") }
+            j.legs.filter { !it.kind.street }.forEach { l -> l.from.at?.let { own += Marker(it, "stop") }; l.to.at?.let { own += Marker(it, "stop") } }
+        }
+        source("markers")?.setGeoJson(FeatureCollection.fromFeatures((own + markers).map { m ->
+            Feature.fromGeometry(m.at.point()).apply {
+                addStringProperty("icon", m.icon); addStringProperty("label", m.label); addStringProperty("id", m.id)
+                addStringProperty("anchor", if (m.icon == "pin") "bottom" else "center"); addBooleanProperty("fit", m.icon == "fuel" || m.icon == "cheap")
+            }
+        }))
+    }
+
+    // --- Position et caméra ---
+
+    fun follow(value: Boolean) {
+        if (following == value) return
+        following = value
+        onFollowChange(value)
+        if (value) pose?.let { place(it, true) }
+    }
+
+    /** Déplace la flèche (ou le point) et, si on la suit, la caméra avec elle, dans un même mouvement. */
+    fun moveTo(at: LatLon, bearing: Double?, speed: Double, navigation: Boolean) {
+        val changed = navigation != navigating
+        navigating = navigation
+        val b = bearing ?: pose?.bearing ?: 0.0
+        val z = when { !navigation -> 15.5; speed > 27 -> 15.2; speed > 16 -> 16.0; speed > 8 -> 16.8; else -> 17.4 }
+        pose.let { old ->
+            val next = Pose(at, b, if (navigation) b else 0.0, if (carScreen) z - 0.6 else z, if (navigation) 52.0 else 0.0)
+            pose = next
+            place(next, !changed && old != null && distance(old.at, at) < 400, old)
+        }
+    }
+
+    private fun padding(): DoubleArray {
+        val h = view.height.toDouble(); val w = view.width.toDouble()
+        return when { !navigating -> doubleArrayOf(0.0, 0.0, 0.0, 0.0); carScreen -> doubleArrayOf(w * 0.28, h * 0.42, 0.0, 0.0); else -> doubleArrayOf(0.0, h * 0.45, 0.0, 0.0) }
+    }
+
+    private fun place(to: Pose, smooth: Boolean, from: Pose? = null) {
+        animator?.cancel()
+        val m = map ?: return
+        if (style == null) return
+        val icon = if (navigating) "arrow" else "dot"
+        val pad = padding()
+        fun frame(p: LatLon, bearing: Double, cam: Double, zoom: Double, tilt: Double) {
+            source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", bearing) })
+            if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(cam).zoom(zoom).tilt(tilt).padding(pad).build()))
+        }
+        if (!smooth) { frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }
+        val start = from ?: to
+        val camera = m.cameraPosition
+        val cam0 = camera.bearing; val zoom0 = camera.zoom; val tilt0 = camera.tilt
+        fun turn(a: Double, b: Double, t: Double): Double { val d = ((b - a) % 360 + 540) % 360 - 180; return (a + d * t + 360) % 360 }
+        animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 950; interpolator = LinearInterpolator()
+            var last = 0L
+            addUpdateListener { a ->
+                val t = (a.animatedValue as Float).toDouble()
+                val now = System.nanoTime()
+                // 30 images par seconde suffisent : la batterie dure plus longtemps.
+                if (t < 1 && now - last < 30_000_000) return@addUpdateListener
+                last = now
+                val p = LatLon(start.at.lat + (to.at.lat - start.at.lat) * t, start.at.lon + (to.at.lon - start.at.lon) * t)
+                frame(p, turn(start.bearing, to.bearing, t), turn(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
+            }
+            start()
+        }
+    }
+
+    /** Cadre tout un trajet. Les marges sont en pixels. */
+    fun fit(points: List<LatLon>, left: Int, top: Int, right: Int, bottom: Int) {
+        val m = map ?: return
+        if (points.size < 2) return
+        follow(false)
+        animator?.cancel()
+        val bounds = LatLngBounds.Builder().includes(points.map { it.lng() }).build()
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).padding(0.0, 0.0, 0.0, 0.0).build()))
+        runCatching { m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, left, top, right, bottom), 600) }
+    }
+
+    fun center(at: LatLon, zoom: Double = 15.0) { follow(false); map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at.lng(), zoom), 500) }
+    fun pan(dx: Float, dy: Float) { follow(false); map?.scrollBy(-dx, -dy) }
+    fun zoomBy(factor: Double, x: Float, y: Float) { follow(false); map?.moveCamera(CameraUpdateFactory.zoomBy(kotlin.math.ln(factor) / kotlin.math.ln(2.0), android.graphics.Point(x.toInt(), y.toInt()))) }
+}

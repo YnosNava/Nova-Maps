@@ -1,0 +1,156 @@
+package fr.ynosnava.nova.map
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import androidx.core.graphics.createBitmap
+import fr.ynosnava.nova.core.Lane
+import fr.ynosnava.nova.core.LaneArrow
+import fr.ynosnava.nova.core.Turn
+import kotlin.math.cos
+import kotlin.math.sin
+
+/** Toutes les icônes sont dessinées ici : les mêmes sur la carte, le téléphone et la voiture. */
+object Icons {
+    const val VOID = 0xFF090A10.toInt()
+    const val PANEL = 0xFF121420.toInt()
+    const val SIGNAL = 0xFF22D3EE.toInt()
+    const val ONLINE = 0xFF4ADE80.toInt()
+    const val OFFLINE = 0xFFFB7185.toInt()
+    const val WARN = 0xFFF5B544.toInt()
+    const val TEXT = 0xFFEEF0F6.toInt()
+    const val DIM = 0xFF4B4F63.toInt()
+    const val ROAD_BLUE = 0xFF1D4FA3.toInt()
+
+    private fun draw(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap = createBitmap(w, h).also { Canvas(it).block() }
+    private fun stroke(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; this.color = color; strokeWidth = width; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
+    private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = color }
+
+    /** La flèche du guidage. */
+    fun arrow(size: Int): Bitmap = draw(size, size) {
+        scale(size / 48f, size / 48f)
+        val p = Path().apply { moveTo(24f, 5f); lineTo(39f, 40f); lineTo(24f, 33f); lineTo(9f, 40f); close() }
+        drawPath(p, stroke(VOID, 9f).apply { alpha = 150 })
+        drawPath(p, stroke(Color.WHITE, 5f))
+        drawPath(p, fill(SIGNAL))
+    }
+
+    /** Le point, quand on ne navigue pas. */
+    fun dot(size: Int): Bitmap = draw(size, size) {
+        val c = size / 2f
+        drawCircle(c, c, c * 0.95f, fill(SIGNAL).apply { alpha = 60 })
+        drawCircle(c, c, c * 0.55f, fill(Color.WHITE))
+        drawCircle(c, c, c * 0.42f, fill(SIGNAL))
+    }
+
+    fun pin(size: Int, color: Int = OFFLINE): Bitmap = draw(size, size) {
+        scale(size / 48f, size / 48f)
+        val p = Path().apply { moveTo(24f, 46f); cubicTo(12f, 30f, 9f, 25f, 9f, 18f); arcTo(RectF(9f, 3f, 39f, 33f), 180f, 180f); cubicTo(39f, 25f, 36f, 30f, 24f, 46f); close() }
+        drawPath(p, stroke(VOID, 3f)); drawPath(p, fill(color)); drawCircle(24f, 18f, 6f, fill(VOID))
+    }
+
+    fun toll(size: Int): Bitmap = draw(size, size) {
+        scale(size / 48f, size / 48f)
+        drawCircle(24f, 24f, 22f, fill(VOID)); drawCircle(24f, 24f, 20f, fill(Color.WHITE)); drawCircle(24f, 24f, 18f, stroke(0xFFD32F2F.toInt(), 5f))
+        drawText("€", 24f, 33f, label(25f, 0xFF12141F.toInt()))
+    }
+
+    /** Zone de danger : un triangle, jamais la position d'un radar. */
+    fun danger(size: Int): Bitmap = draw(size, size) {
+        scale(size / 48f, size / 48f)
+        val p = Path().apply { moveTo(24f, 7f); lineTo(43f, 40f); lineTo(5f, 40f); close() }
+        drawPath(p, stroke(VOID, 9f)); drawPath(p, stroke(WARN, 5f)); drawPath(p, fill(WARN))
+        val ink = stroke(VOID, 3f)
+        drawCircle(24f, 33f, 2.4f, fill(VOID))
+        drawArc(RectF(17f, 24f, 31f, 38f), 215f, 110f, false, ink)
+        drawArc(RectF(12f, 19f, 36f, 43f), 230f, 80f, false, ink)
+    }
+
+    fun pill(color: Int): Bitmap = draw(48, 36) {
+        drawRoundRect(RectF(1f, 1f, 47f, 35f), 10f, 10f, fill(color)); drawRoundRect(RectF(1f, 1f, 47f, 35f), 10f, 10f, stroke(0x55FFFFFF, 1.5f))
+    }
+
+    fun stop(size: Int): Bitmap = draw(size, size) { val c = size / 2f; drawCircle(c, c, c * .9f, fill(VOID)); drawCircle(c, c, c * .62f, fill(Color.WHITE)) }
+
+    private fun label(size: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = size; this.color = color; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+
+    /** Une flèche coudée, tige en bas, tournée de [angle] degrés (0 = tout droit). */
+    private fun Canvas.bent(angle: Float, x: Float, ink: Paint, top: Float = 3f) {
+        val head = 5.2f
+        if (angle == 0f) {
+            drawPath(Path().apply { moveTo(x, 21f); lineTo(x, top + 1); moveTo(x - head, top + head + 1); lineTo(x, top + 1); lineTo(x + head, top + head + 1) }, ink)
+            return
+        }
+        val rad = Math.toRadians(angle.toDouble())
+        val len = if (kotlin.math.abs(angle) < 60) 10f else 8.5f
+        val py = if (kotlin.math.abs(angle) > 100) 7f else 12f
+        val ex = x + (len * sin(rad)).toFloat()
+        val ey = py - (len * cos(rad)).toFloat()
+        fun wing(d: Double) = Pair(ex - (head * sin(rad + d)).toFloat(), ey + (head * cos(rad + d)).toFloat())
+        val a = wing(0.75); val b = wing(-0.75)
+        drawPath(Path().apply { moveTo(x, 21f); lineTo(x, py + 2f); quadTo(x, py, x + (2f * sin(rad)).toFloat(), py - (2f * cos(rad)).toFloat()); lineTo(ex, ey); moveTo(a.first, a.second); lineTo(ex, ey); lineTo(b.first, b.second) }, ink)
+    }
+
+    private fun Canvas.uturn(ink: Paint, x: Float = 12f) {
+        drawPath(Path().apply { moveTo(x + 4.5f, 21f); lineTo(x + 4.5f, 9f); arcTo(RectF(x - 4.5f, 4f, x + 4.5f, 13f), 0f, -180f); lineTo(x - 4.5f, 16f); moveTo(x - 8.5f, 12f); lineTo(x - 4.5f, 16.5f); lineTo(x - .5f, 12f) }, ink)
+    }
+
+    fun turn(turn: Turn, exit: Int?, size: Int, color: Int = SIGNAL): Bitmap = draw(size, size) {
+        scale(size / 24f, size / 24f)
+        val ink = stroke(color, 2.7f)
+        val ghost = stroke(color, 2.7f).apply { alpha = 80 }
+        when (turn) {
+            Turn.DEPART, Turn.STRAIGHT -> bent(0f, 12f, ink)
+            Turn.SLIGHT_LEFT -> bent(-42f, 14.5f, ink)
+            Turn.LEFT -> bent(-90f, 15f, ink)
+            Turn.SHARP_LEFT -> bent(-135f, 15f, ink)
+            Turn.SLIGHT_RIGHT -> bent(42f, 9.5f, ink)
+            Turn.RIGHT -> bent(90f, 9f, ink)
+            Turn.SHARP_RIGHT -> bent(135f, 9f, ink)
+            Turn.UTURN -> uturn(ink)
+            Turn.FORK_LEFT -> { drawPath(Path().apply { moveTo(12f, 14f); lineTo(18.5f, 5f) }, ghost); bent(-38f, 12f, ink) }
+            Turn.FORK_RIGHT -> { drawPath(Path().apply { moveTo(12f, 14f); lineTo(5.5f, 5f) }, ghost); bent(38f, 12f, ink) }
+            Turn.EXIT_LEFT -> { drawLine(16f, 21f, 16f, 3f, ghost); bent(-42f, 16f, ink) }
+            Turn.EXIT_RIGHT -> { drawLine(8f, 21f, 8f, 3f, ghost); bent(42f, 8f, ink) }
+            Turn.MERGE -> { drawPath(Path().apply { moveTo(18f, 21f); quadTo(18f, 15f, 12f, 11f) }, ghost); bent(0f, 12f, ink) }
+            Turn.ROUNDABOUT -> {
+                drawCircle(12f, 11f, 7f, ink); drawLine(12f, 18f, 12f, 22.5f, ink)
+                if (exit != null) drawText("$exit", 12f, 14.6f, label(10f, color)) else drawCircle(12f, 11f, 1.6f, fill(color))
+            }
+            Turn.FERRY -> { drawPath(Path().apply { moveTo(3f, 14f); lineTo(21f, 14f); lineTo(18f, 19f); lineTo(6f, 19f); close(); moveTo(8f, 14f); lineTo(8f, 8f); lineTo(16f, 8f); lineTo(16f, 14f) }, ink) }
+            Turn.ARRIVE -> { drawLine(6f, 21.5f, 6f, 3f, ink); drawPath(Path().apply { moveTo(6f, 4f); lineTo(19f, 4f); lineTo(16f, 8.5f); lineTo(19f, 13f); lineTo(6f, 13f); close() }, fill(color)) }
+        }
+    }
+
+    private fun angle(a: LaneArrow): Float = when (a) {
+        LaneArrow.SHARP_LEFT -> -135f; LaneArrow.LEFT -> -90f; LaneArrow.SLIGHT_LEFT -> -42f; LaneArrow.STRAIGHT, LaneArrow.UTURN -> 0f
+        LaneArrow.SLIGHT_RIGHT -> 42f; LaneArrow.RIGHT -> 90f; LaneArrow.SHARP_RIGHT -> 135f
+    }
+
+    /** La chaussée vue du dessus : les bonnes voies allumées, les autres éteintes. */
+    fun lanes(lanes: List<Lane>, height: Int, good: Int = SIGNAL, dim: Int = DIM): Bitmap {
+        val unit = height / 28f
+        val w = 26f
+        return draw((lanes.size * w * unit).toInt() + 1, height) {
+            scale(unit, unit)
+            lanes.forEachIndexed { i, lane ->
+                save(); translate(i * w, 0f)
+                if (lane.good) drawRoundRect(RectF(1.5f, 0.5f, w - 1.5f, 27.5f), 4f, 4f, fill(good).apply { alpha = 45 })
+                if (i > 0) drawLine(0f, 3f, 0f, 25f, stroke(dim, .8f).apply { pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f, 3f), 0f) })
+                translate(1f, 2f)
+                val arrows = lane.arrows.ifEmpty { listOf(LaneArrow.STRAIGHT) }
+                // La flèche à suivre se dessine en dernier, par-dessus les autres.
+                for (a in arrows.sortedBy { it == lane.use }) {
+                    val ink = stroke(if (lane.good && (lane.use == null || a == lane.use)) good else dim, 2.8f)
+                    val t = angle(a)
+                    if (a == LaneArrow.UTURN) uturn(ink) else bent(t, if (arrows.size > 1) 12f else 12f - t / 90f * 3f, ink)
+                }
+                restore()
+            }
+        }
+    }
+}

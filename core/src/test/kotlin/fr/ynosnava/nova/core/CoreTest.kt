@@ -1,0 +1,188 @@
+package fr.ynosnava.nova.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+
+class CoreTest {
+    /** Encode un tracé comme Valhalla, pour fabriquer des réponses de test. */
+    private fun encode(points: List<LatLon>): String {
+        val sb = StringBuilder()
+        var la = 0L; var lo = 0L
+        fun put(v: Long) { var x = if (v < 0) (v shl 1).inv() else v shl 1; while (x >= 0x20) { sb.append(((0x20 or (x and 0x1f).toInt()) + 63).toChar()); x = x shr 5 }; sb.append((x.toInt() + 63).toChar()) }
+        for (p in points) { val a = Math.round(p.lat * 1e6); val b = Math.round(p.lon * 1e6); put(a - la); put(b - lo); la = a; lo = b }
+        return sb.toString()
+    }
+
+    private val origin = LatLon(48.0, 2.0)
+    /** 3 km plein nord puis 1 km plein est, un point tous les 100 m. */
+    private val shape = (0..30).map { offset(origin, it * 100.0, 0.0) } + (1..10).map { offset(offset(origin, 3000.0, 0.0), it * 100.0, 90.0) }
+
+    private fun routeJson() = """{"routes":[{"duration":240,"distance":4000,"geometry":"${encode(shape).replace("\\", "\\\\")}","legs":[{
+      "annotation":{"maxspeed":[${(0 until 40).joinToString(",") { if (it < 30) """{"speed":130,"unit":"km/h"}""" else """{"unknown":true}""" }}]},
+      "steps":[
+       {"name":"Autoroute du Soleil","ref":"A 6; E 15","distance":3000,"duration":120,"mode":"driving","maneuver":{"type":"depart","instruction":"Conduisez vers le nord."},
+        "intersections":[{"geometry_index":0,"classes":["motorway","toll"]},{"geometry_index":10,"toll_collection":{"type":"toll_booth"}},
+         {"geometry_index":28,"lanes":[{"indications":["straight"],"valid":false,"active":false},{"indications":["straight","slight right"],"valid_indication":"slight right","valid":true,"active":true}]}]},
+       {"name":"","ref":"A 38","destinations":"A 38: Dijon, Autun, Pouilly en Auxois","exits":"24","distance":500,"duration":60,"mode":"driving",
+        "maneuver":{"type":"off ramp","modifier":"slight right","instruction":"Prenez la sortie A 38 vers Dijon."},"intersections":[{"geometry_index":30}]},
+       {"name":"","ref":"M 905","distance":100,"duration":10,"mode":"driving","maneuver":{"type":"roundabout","exit":2,"modifier":"right","instruction":"Entrez dans le rond-point et prenez la 2e sortie."},"intersections":[{"geometry_index":35}]},
+       {"name":"Route de Dijon","ref":"M 905","distance":400,"duration":50,"mode":"driving","maneuver":{"type":"exit roundabout","modifier":"right","instruction":"Quittez le rond-point."},"intersections":[{"geometry_index":36}]},
+       {"name":"","distance":0,"duration":0,"mode":"driving","maneuver":{"type":"arrive","instruction":"Vous êtes arrivé."},"intersections":[{"geometry_index":40}]}
+      ]}]}]}"""
+
+    private val route get() = Valhalla.parseRoutes(routeJson(), TravelMode.CAR).single()
+    private fun fix(along: Double, speed: Double = 30.0, side: Double = 0.0, t: Long = 0) = Fix(offset(route.path.pointAt(along), side, 90.0), speed, route.path.bearingAt(along), 5.0, t)
+
+    @Test fun `la route est lue en entier`() {
+        val r = route
+        assertEquals(4000.0, r.length, 15.0)
+        assertTrue(r.hasTollRoad && r.hasMotorway && !r.hasFerry)
+        assertEquals(1000.0, r.tolls.single(), 5.0)
+        assertEquals(130, r.limitAt(500.0))
+        assertEquals(0, r.limitAt(3500.0))
+        assertEquals(listOf(Turn.DEPART, Turn.EXIT_RIGHT, Turn.ROUNDABOUT, Turn.ARRIVE), r.steps.map { it.turn })
+        assertEquals(500.0, r.steps[2].length, 0.1)
+        assertEquals(2, r.steps[2].roundaboutExit)
+        val s = r.steps[1].sign!!
+        assertEquals(listOf("A 38"), s.refs); assertEquals(listOf("Dijon", "Autun", "Pouilly en Auxois"), s.towards); assertEquals("24", s.exit); assertTrue(s.isMotorway)
+    }
+
+    @Test fun `le guidage previent, montre les voies et compte le temps`() {
+        val n = Navigator(route)
+        val a = n.update(fix(900.0))
+        assertEquals(2100.0, a.nextDistance, 10.0)
+        assertEquals(130, a.limit)
+        assertEquals(100.0, a.nextToll!!, 10.0)
+        assertNull(a.announce)
+        assertEquals(204.0, a.remainingTime, 3.0)
+        val b = n.update(fix(1050.0))
+        assertEquals("Dans 2 kilomètres, prenez la sortie A 38 vers Dijon.", b.announce)
+        assertNull(n.update(fix(1080.0)).announce)
+        val c = n.update(fix(2100.0))
+        assertNotNull(c.lanes)
+        assertEquals(listOf(false, true), c.lanes!!.lanes.map { it.good })
+        assertTrue(c.announce!!.startsWith("Dans 900 mètres") )
+        assertTrue(n.update(fix(3980.0)).arrived)
+    }
+
+    @Test fun `on ne recalcule qu'apres plusieurs ecarts`() {
+        val n = Navigator(route)
+        n.update(fix(500.0))
+        repeat(3) { assertFalse(n.update(fix(520.0 + it, side = 200.0)).offRoute) }
+        assertTrue(n.update(fix(560.0, side = 200.0)).offRoute)
+        assertFalse(n.update(fix(600.0)).offRoute)
+    }
+
+    @Test fun `le contresens fait quitter l'itineraire`() {
+        val n = Navigator(route)
+        n.update(fix(1000.0))
+        repeat(4) { n.update(fix(900.0 - it * 30).copy(bearing = 180.0)) }
+        assertTrue(n.update(fix(700.0).copy(bearing = 180.0)).offRoute)
+    }
+
+    @Test fun `les radars deviennent des zones qui ne trahissent pas leur centre`() {
+        val csv = "Numéro de radar;Type de radar;Date de mise en service;VMA ;Latitude; Longitude\r\n" +
+            "12001;ETD;31/10/2011 00:00;130;+${route.path.pointAt(2000.0).lat};+${route.path.pointAt(2000.0).lon}\r\nFE1;ETFR;x;NA;+43.3;-0.5\r\nx;y\r\n"
+        val radars = Radars.parse(csv)
+        assertEquals(2, radars.size); assertEquals(-0.5, radars[1].at.lon, 1e-9); assertEquals(0, radars[1].limit)
+        val h = Radars.along(route, radars).single()
+        assertTrue(2000.0 in h.start..h.end)
+        val z = Radars.zone(radars[0])
+        assertTrue(distance(z.center, radars[0].at) < z.radius)
+        val g = Navigator(route, listOf(Hazard(600.0, 1500.0)))
+        assertEquals(100.0, g.update(fix(500.0)).hazard!!, 5.0)
+        assertEquals(0.0, g.update(fix(700.0)).hazard!!, 0.0)
+        assertNull(g.update(fix(1600.0)).hazard)
+    }
+
+    @Test fun `requete Valhalla`() {
+        val b = Valhalla.routeBody(origin, shape.last(), TravelMode.CAR, RouteOptions(true, true, true), 359.8, 2)
+        assertTrue("\"use_tolls\":0" in b && "\"use_highways\":0" in b && "\"use_ferry\":0" in b && "\"heading\":0" in b && "\"alternates\":2" in b)
+        assertFalse("use_tolls" in Valhalla.routeBody(origin, shape.last(), TravelMode.BIKE, RouteOptions(true)))
+    }
+
+    @Test fun `textes`() {
+        assertEquals("350 m", formatDistance(340.0)); assertEquals("1,2 km", formatDistance(1234.0)); assertEquals("12 km", formatDistance(12_300.0))
+        assertEquals("1 h 05", formatDuration(3900.0)); assertEquals("2 h", formatDuration(7200.0))
+        assertEquals("2 kilomètres et demi", speakDistance(2500.0)); assertEquals("1 kilomètre et demi", speakDistance(1500.0))
+        assertEquals("Trafic coupé\nReprise à 18h", plain("<p>Trafic coup&eacute;</p><p>Reprise &agrave; 18h</p>"))
+    }
+
+    @Test fun `carburants et adresses`() {
+        val s = Fuels.stations("""{"results":[{"id":94250001,"adresse":"67 Avenue Raspail","ville":"Gentilly","geom":{"lon":2.348,"lat":48.814},"gazole_prix":2.116,"gplc_prix":null,"e10_prix":1.924}]}""").single()
+        assertEquals("1,924 €", s.price(Fuel.E10)); assertNull(s.price(Fuel.GPL)); assertEquals("94250001", s.id)
+        val ban = Geocoder.parseBan("""{"features":[{"geometry":{"coordinates":[2.35995,48.855602]},"properties":{"score":0.97,"name":"12 Rue de Rivoli","postcode":"75004","city":"Paris"}}]}""")
+        val ph = Geocoder.parsePhoton("""{"features":[{"geometry":{"coordinates":[2.37,48.84]},"properties":{"name":"Gare de Lyon","street":"Place Louis Armand","postcode":"75012","city":"Paris","countrycode":"FR","country":"France"}}]}""")
+        assertEquals("Place Louis Armand, 75012 Paris", ph[0].detail)
+        assertEquals("12 Rue de Rivoli", Geocoder.merge("12 rue", ph, ban)[0].name); assertEquals("Gare de Lyon", Geocoder.merge("gare", ph, ban)[0].name)
+    }
+
+    // --- Transports ---
+    private val t0 = Instant.parse("2026-12-22T09:00:00Z")
+    private fun at(min: Long) = t0 + Duration.ofMinutes(min)
+    private fun leg(k: LegKind, a: Long, b: Long) = Leg(k, StopCall("a", origin, at(a)), StopCall("b", shape.last(), at(b)), at(a), at(b), line = if (k.street) "" else "1")
+    private val trip = Journey(listOf(leg(LegKind.WALK, 0, 10), leg(LegKind.RER, 10, 30), leg(LegKind.WALK, 30, 33), leg(LegKind.BUS, 40, 55), leg(LegKind.WALK, 55, 60)), "t")
+
+    private fun bike(min: Long) = JourneyEditor.street(LegKind.BIKE, trip.legs[2].from, trip.legs[4].to, at(30), Duration.ofMinutes(min), shape, 4000.0)
+
+    @Test fun `un bus remplace par un velo emporte la marche autour`() {
+        val span = JourneyEditor.span(trip, 3)
+        assertEquals(2..4, span)
+        val r = JourneyEditor.replace(trip, span, listOf(bike(12)))
+        assertNull(r.missed)
+        assertEquals(listOf(LegKind.WALK, LegKind.RER, LegKind.BIKE), r.journey.legs.map { it.kind })
+        assertEquals(at(42), r.journey.end)
+        assertEquals(4..4, JourneyEditor.span(trip, 4))
+    }
+
+    @Test fun `aller au train a velo fait partir plus tard`() {
+        val b = JourneyEditor.street(LegKind.BIKE, trip.legs[0].from, trip.legs[0].to, at(0), Duration.ofMinutes(4), shape, 900.0)
+        val r = JourneyEditor.replace(trip, 0..0, listOf(b))
+        assertEquals(at(6), r.journey.start); assertNull(r.missed); assertEquals(at(60), r.journey.end)
+    }
+
+    @Test fun `une marche trop longue fait manquer le bus`() {
+        val w = JourneyEditor.street(LegKind.WALK, trip.legs[2].from, trip.legs[2].to, at(30), Duration.ofMinutes(15), shape, 900.0)
+        assertEquals(3, JourneyEditor.replace(trip, 2..2, listOf(w)).missed)
+    }
+
+    @Test fun `alertes Transitous`() {
+        fun plan(effect: String, start: String, end: String) = Transitous.parsePlan("""{"itineraries":[{"legs":[{"mode":"SUBWAY","displayName":"6","routeColor":"6ECA97","routeTextColor":"000000","startTime":"2026-12-22T09:48:00Z","endTime":"2026-12-22T09:58:00Z","headsign":"Étoile","realTime":true,
+          "from":{"name":"Denfert-Rochereau","lat":48.83,"lon":2.33,"departure":"2026-12-22T09:48:00Z","scheduledDeparture":"2026-12-22T09:45:00Z"},"to":{"name":"Bir-Hakeim","lat":48.85,"lon":2.28,"arrival":"2026-12-22T09:58:00Z"},
+          "legGeometry":{"points":"","precision":6},"alerts":[{"effect":"$effect","headerText":"Trafic interrompu","descriptionText":"<b>Panne</b>","impactPeriod":[{"start":"$start","end":"$end"}]}]}]}]}""").single()
+        val j = plan("NO_SERVICE", "2026-12-22T09:18:00Z", "1970-01-01T00:00:00Z")
+        assertTrue(j.blocked); assertEquals("Panne", j.alerts.single().text); assertEquals(3, j.legs[0].delayMinutes); assertEquals("#6ECA97", j.legs[0].color)
+        assertTrue(plan("NO_SERVICE", "2026-12-22T23:00:00Z", "2026-12-23T02:00:00Z").alerts.isEmpty())
+        assertEquals(Severity.INFO, plan("ACCESSIBILITY_ISSUE", "2026-12-22T09:18:00Z", "2026-12-22T23:00:00Z").alerts.single().severity)
+    }
+
+    @Test fun `trajets et info trafic Navitia`() {
+        val body = """{"disruptions":[{"id":"d1","status":"active","severity":{"name":"bloquante","effect":"NO_SERVICE"},"messages":[{"text":"<p>RER B interrompu entre Paris et Laplace</p>","channel":{"types":["web"]}},{"text":"RER B : interrompu","channel":{"types":["title"]}}],"impacted_objects":[{"pt_object":{"id":"line:B","embedded_type":"line"}}]}],
+          "journeys":[{"sections":[
+            {"type":"street_network","mode":"walking","departure_date_time":"20261222T100000","arrival_date_time":"20261222T100600","from":{"name":"Chez moi","address":{"name":"1 rue X","coord":{"lat":"48.8","lon":"2.33"}}},"to":{"stop_point":{"name":"Laplace (Arcueil)","coord":{"lat":"48.808","lon":"2.334"}}}},
+            {"type":"waiting","departure_date_time":"20261222T100600","arrival_date_time":"20261222T101000"},
+            {"type":"public_transport","departure_date_time":"20261222T101200","base_departure_date_time":"20261222T101000","arrival_date_time":"20261222T102000","data_freshness":"realtime",
+             "display_informations":{"code":"B","color":"5291CE","text_color":"FFFFFF","physical_mode":"RER","commercial_mode":"RER","direction":"Aéroport CDG 2 (Le Mesnil)","network":"RER","links":[{"type":"disruption","id":"d1"}]},
+             "from":{"stop_point":{"name":"Laplace","coord":{"lat":"48.808","lon":"2.334"}}},"to":{"stop_point":{"name":"Châtelet","coord":{"lat":"48.86","lon":"2.34"}}},
+             "stop_date_times":[{"stop_point":{"name":"Laplace"},"departure_date_time":"20261222T101200"},{"stop_point":{"name":"Gentilly"},"departure_date_time":"20261222T101400"},{"stop_point":{"name":"Châtelet"},"departure_date_time":"20261222T102000"}],
+             "geojson":{"type":"LineString","coordinates":[[2.334,48.808],[2.34,48.86]]}}]}],
+          "line_reports":[{"line":{"id":"line:B","code":"B","name":"RER B","color":"5291CE","commercial_mode":{"name":"RER"},"network":{"name":"RER"}},"pt_objects":[]}]}"""
+        val j = Navitia.PRIM.parsePlan(body).single()
+        assertEquals(listOf(LegKind.WALK, LegKind.RER), j.legs.map { it.kind })
+        assertEquals(Instant.parse("2026-12-22T09:00:00Z"), j.start)
+        assertEquals("B", j.legs[1].line); assertEquals(2, j.legs[1].delayMinutes); assertEquals(listOf("Gentilly"), j.legs[1].stops.map { it.name }); assertEquals("Laplace", j.legs[0].to.name)
+        assertTrue(j.blocked); assertEquals("RER B : interrompu", j.alerts.single().title)
+        val r = Navitia.PRIM.parseReports(body).single()
+        assertEquals("B", r.line); assertEquals(Severity.BLOCKING, r.alerts.single().severity)
+    }
+
+    @Test fun `le style de carte est un JSON complet`() {
+        for (night in listOf(true, false)) { val s = parse(MapStyle.json(night)); assertEquals("8", s.str("version")); assertTrue(s.arr("layers").size > 20) }
+    }
+}

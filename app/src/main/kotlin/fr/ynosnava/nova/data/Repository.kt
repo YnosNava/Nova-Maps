@@ -1,0 +1,178 @@
+package fr.ynosnava.nova.data
+
+import android.content.Context
+import android.util.Log
+import fr.ynosnava.nova.BuildConfig
+import fr.ynosnava.nova.core.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.IOException
+import java.time.Duration
+import java.time.Instant
+import java.util.concurrent.TimeUnit
+
+class ApiException(val code: Int, message: String) : IOException(message)
+
+/** Tous les échanges avec l'extérieur passent ici. */
+object Repository {
+    private const val TAG = "Nova"
+    private lateinit var files: File
+    private val JSON = "application/json".toMediaType()
+    private val http = OkHttpClient.Builder()
+        .callTimeout(40, TimeUnit.SECONDS).connectTimeout(12, TimeUnit.SECONDS).readTimeout(35, TimeUnit.SECONDS)
+        // Transitous et OpenStreetMap demandent qu'une appli dise qui elle est.
+        .addInterceptor { it.proceed(it.request().newBuilder().header("User-Agent", "Nova-Auto/${BuildConfig.VERSION_NAME} (+https://github.com/YnosNava/Nova-Maps)").build()) }
+        .build()
+
+    fun init(context: Context) { files = context.filesDir }
+
+    private suspend fun call(url: String, body: String? = null, header: Pair<String, String>? = null, charset: java.nio.charset.Charset? = null): String = withContext(Dispatchers.IO) {
+        val r = Request.Builder().url(url).apply {
+            if (body != null) post(body.toRequestBody(JSON))
+            if (header != null) header(header.first, header.second)
+        }.build()
+        http.newCall(r).execute().use { res ->
+            val text = if (charset != null) String(res.body.bytes(), charset) else res.body.string()
+            if (!res.isSuccessful) {
+                Log.w(TAG, "${r.url.host} a répondu ${res.code}")
+                throw ApiException(res.code, "${r.url.host} : erreur ${res.code}")
+            }
+            text
+        }
+    }
+
+    // --- Recherche ---
+
+    suspend fun search(text: String, near: LatLon?): List<Place> = coroutineScope {
+        val photon = async { attempt { Geocoder.parsePhoton(call(Geocoder.photonUrl(text, near))) } }
+        val ban = async { if (text.length < 3) Result.success(emptyList()) else attempt { Geocoder.parseBan(call(Geocoder.banUrl(text, near))) } }
+        val a = photon.await(); val b = ban.await()
+        if (a.isFailure && b.isFailure) throw a.exceptionOrNull()!!
+        Geocoder.merge(text, a.getOrDefault(emptyList()), b.getOrDefault(emptyList()))
+    }
+
+    suspend fun reverse(at: LatLon): Place {
+        val p = attempt { Geocoder.parsePhoton(call(Geocoder.reverseUrl(at))).firstOrNull() }.getOrNull()
+        return p?.copy(at = at) ?: Place("Point sur la carte", "%.5f, %.5f".format(java.util.Locale.US, at.lat, at.lon), at)
+    }
+
+    // --- Itinéraires ---
+
+    private val valhalla = Mutex()
+    private var lastValhalla = 0L
+
+    /** Le serveur public accepte une requête par seconde : on fait la queue. */
+    private suspend fun askValhalla(path: String, body: String): String = valhalla.withLock {
+        val wait = lastValhalla + 1050 - System.currentTimeMillis()
+        if (wait > 0) delay(wait)
+        try { call("${Valhalla.URL}/$path", body) } finally { lastValhalla = System.currentTimeMillis() }
+    }
+
+    suspend fun routes(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0): List<Route> {
+        val body = askValhalla("route", Valhalla.routeBody(from, to, mode, options, heading, alternates))
+        return withContext(Dispatchers.Default) { Valhalla.parseRoutes(body, mode) }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
+    }
+
+    suspend fun speedLimit(at: LatLon, heading: Double): Int = Valhalla.parseLimit(askValhalla("locate", Valhalla.locateBody(at, heading)))
+
+    // --- Zones de danger ---
+
+    @Volatile private var radarCache: List<Radar>? = null
+    private val radarLock = Mutex()
+
+    suspend fun radars(): List<Radar> = radarCache ?: radarLock.withLock {
+        radarCache?.let { return@withLock it }
+        val f = File(files, "radars.csv")
+        val stale = !f.exists() || System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(30)
+        if (stale) attempt { call(Radars.URL, charset = Charsets.ISO_8859_1) }.onSuccess { if (Radars.parse(it).size > 1000) f.writeText(it) }
+        val list = withContext(Dispatchers.Default) { if (f.exists()) Radars.parse(f.readText()) else emptyList() }
+        if (list.isNotEmpty()) radarCache = list
+        list
+    }
+
+    suspend fun hazards(route: Route): List<Hazard> {
+        if (route.mode != TravelMode.CAR) return emptyList()
+        val list = radars()
+        return withContext(Dispatchers.Default) { Radars.along(route, list) }
+    }
+
+    // --- Carburants ---
+
+    suspend fun stations(around: LatLon, km: Int, fuel: Fuel): List<Station> = Fuels.stations(call(Fuels.url(around, km, fuel)))
+
+    // --- Transports ---
+
+    suspend fun journeys(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean, bike: Boolean): List<Journey> = coroutineScope {
+        val p = Settings.now
+        val idf = Navitia.inIleDeFrance(from) && Navitia.inIleDeFrance(to)
+        val official = when {
+            idf && p.primKey.isNotBlank() -> Navitia.PRIM to p.primKey
+            !idf && p.sncfKey.isNotBlank() -> Navitia.SNCF to p.sncfKey
+            else -> null
+        }
+        val a = official?.let { (api, key) -> async { attempt { api.parsePlan(call(api.planUrl(from, to, time, arriveBy, bike), header = api.header to key)) } } }
+        val b = async { attempt { Transitous.parsePlan(call(Transitous.planUrl(from, to, time, arriveBy, bike))).filter { j -> j.legs.any { !it.kind.street } } } }
+        val ra = a?.await(); val rb = b.await()
+        // En Île-de-France l'API officielle suffit ; ailleurs elle ignore les réseaux locaux, on garde donc les deux.
+        val all = if (idf && ra?.getOrNull()?.isNotEmpty() == true) ra.getOrThrow() else ra?.getOrNull().orEmpty() + rb.getOrDefault(emptyList())
+        if (all.isEmpty()) (rb.exceptionOrNull() ?: ra?.exceptionOrNull())?.let { throw it }
+        all.distinctBy { j -> j.legs.filter { !it.kind.street }.map { it.start to it.end } }
+            .sortedWith(compareBy<Journey> { it.blocked }.thenBy { it.end }.thenBy { it.duration }).take(8)
+    }
+
+    suspend fun bus(from: LatLon, to: LatLon, time: Instant): Journey? =
+        Transitous.parsePlan(call(Transitous.planUrl(from, to, time, busOnly = true))).filter { j -> j.legs.any { !it.kind.street } }.minByOrNull { it.end }
+
+    /** Refait une étape à pied, à vélo ou en bus, puis recale (ou replanifie) la suite du trajet. */
+    suspend fun replaceLeg(journey: Journey, index: Int, by: LegKind): Journey {
+        val span = JourneyEditor.span(journey, index)
+        val first = journey.legs[span.first]
+        val last = journey.legs[span.last]
+        val from = first.from.at ?: throw IOException("Départ de l'étape inconnu")
+        val to = last.to.at ?: throw IOException("Arrivée de l'étape inconnue")
+        val legs = if (by == LegKind.BUS) {
+            bus(from, to, first.start)?.legs ?: throw IOException("Aucun bus ne relie ces deux points")
+        } else {
+            val r = routes(from, to, if (by == LegKind.BIKE) TravelMode.BIKE else TravelMode.WALK, Settings.now.options).first()
+            listOf(JourneyEditor.street(by, first.from, last.to, first.start, Duration.ofSeconds(r.duration.toLong()), r.path.points, r.length))
+        }
+        val result = JourneyEditor.replace(journey, span, legs)
+        val missed = result.missed ?: return result.journey
+        // Correspondance manquée : on repart du même quai, à la nouvelle heure.
+        val ready = result.journey.legs[missed - 1]
+        val end = journey.legs.last().to.at ?: return result.journey
+        val rest = journeys(ready.to.at ?: to, end, ready.end, arriveBy = false, bike = false).firstOrNull() ?: throw IOException("La suite du trajet n'est plus assurée à cette heure")
+        return JourneyEditor.retime(Journey(result.journey.legs.take(missed) + rest.legs, journey.source)).journey
+    }
+
+    suspend fun stopsAround(at: LatLon): List<StopPlace> = Transitous.parseStops(call(Transitous.stopsUrl(at))).sortedBy { distance(it.at, at) }
+    suspend fun findStops(text: String, near: LatLon?): List<StopPlace> = Transitous.parseStops(call(Transitous.stopSearchUrl(text, near)))
+    suspend fun departures(stop: String): List<Departure> = Transitous.parseDepartures(call(Transitous.departuresUrl(stop)))
+    suspend fun trip(id: String): Journey? = Transitous.parseTrip(call(Transitous.tripUrl(id)))
+
+    suspend fun traffic(api: Navitia, key: String): List<LineReport> = api.parseReports(call(api.reportsUrl(), header = api.header to key))
+
+    /** Comme runCatching, sans avaler l'annulation d'une coroutine. */
+    suspend fun <T> attempt(block: suspend () -> T): Result<T> = try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+
+    fun explain(e: Throwable): String = when {
+        e is ApiException && e.code in listOf(401, 403) -> "Clé d'API refusée. Vérifiez-la dans les réglages."
+        e is ApiException && e.code == 429 -> "Trop de demandes d'un coup. Patientez un instant."
+        e is ApiException && e.code == 400 -> "Aucun itinéraire possible entre ces points."
+        e is ApiException -> "Le service ne répond pas (${e.code})."
+        e is java.net.UnknownHostException || e is java.net.ConnectException -> "Pas de réseau."
+        e is java.io.InterruptedIOException -> "Le service met trop de temps à répondre."
+        else -> e.message ?: "Erreur inconnue."
+    }
+}

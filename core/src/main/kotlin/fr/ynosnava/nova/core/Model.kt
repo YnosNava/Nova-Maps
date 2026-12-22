@@ -1,0 +1,74 @@
+package fr.ynosnava.nova.core
+
+enum class TravelMode(val label: String, val costing: String) {
+    CAR("Voiture", "auto"),
+    BIKE("Vélo", "bicycle"),
+    WALK("À pied", "pedestrian"),
+    TRANSIT("Transports", ""),
+}
+
+data class Place(val name: String, val detail: String, val at: LatLon)
+
+data class RouteOptions(
+    val avoidTolls: Boolean = false,
+    val avoidHighways: Boolean = false,
+    val avoidFerries: Boolean = false,
+)
+
+enum class Turn {
+    DEPART, STRAIGHT, SLIGHT_LEFT, LEFT, SHARP_LEFT, UTURN, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT,
+    FORK_LEFT, FORK_RIGHT, EXIT_LEFT, EXIT_RIGHT, MERGE, ROUNDABOUT, FERRY, ARRIVE,
+}
+
+enum class LaneArrow { LEFT, SLIGHT_LEFT, SHARP_LEFT, STRAIGHT, SLIGHT_RIGHT, RIGHT, SHARP_RIGHT, UTURN }
+
+/** Une voie : ses flèches peintes au sol, et si elle mène où l'on va. */
+data class Lane(val arrows: List<LaneArrow>, val good: Boolean, val use: LaneArrow?)
+
+/** Les voies à un endroit précis du tracé. */
+data class LaneGroup(val along: Double, val lanes: List<Lane>)
+
+/** Le panneau directionnel : « A 6 » + « Lyon, Évry », et le numéro de sortie. */
+data class Sign(val refs: List<String>, val towards: List<String>, val exit: String?) {
+    val isMotorway: Boolean get() = refs.any { it.matches(Regex("A ?\\d.*")) }
+    val text: String get() = listOf(refs.joinToString(" / "), towards.take(3).joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ")
+}
+
+data class Step(
+    val turn: Turn,
+    val roundaboutExit: Int?,
+    val instruction: String,
+    val road: String,
+    val ref: String,
+    val sign: Sign?,
+    /** Distance du début de l'étape le long du tracé, en mètres. */
+    val along: Double,
+    val length: Double,
+    val duration: Double,
+) {
+    /** Ce qu'on lit sur le bandeau : le panneau d'abord, puis la rue. */
+    val headline: String
+        get() = sign?.text?.takeIf { it.isNotBlank() }
+            ?: listOf(ref.substringBefore(";").trim(), road).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                .ifBlank { instruction }
+}
+
+data class Route(
+    val mode: TravelMode,
+    val path: Path,
+    val steps: List<Step>,
+    val duration: Double,
+    /** Limitation de chaque segment, 0 = inconnue. */
+    val limits: IntArray,
+    val lanes: List<LaneGroup>,
+    val tolls: List<Double>,
+    val hasTollRoad: Boolean,
+    val hasMotorway: Boolean,
+    val hasFerry: Boolean,
+) {
+    val length: Double get() = path.length
+    val via: String
+        get() = steps.filter { it.ref.isNotBlank() || it.road.isNotBlank() }.maxByOrNull { it.length }
+            ?.let { it.ref.substringBefore(";").trim().ifBlank { it.road } } ?: ""
+    fun limitAt(along: Double): Int = limits.getOrElse(path.segmentAt(along)) { 0 }
+}

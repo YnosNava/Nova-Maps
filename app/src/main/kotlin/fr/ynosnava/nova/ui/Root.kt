@@ -1,0 +1,193 @@
+package fr.ynosnava.nova.ui
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.ynosnava.nova.core.*
+import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.data.Theme
+import fr.ynosnava.nova.map.Marker
+import fr.ynosnava.nova.map.NovaMap
+import fr.ynosnava.nova.nav.LocationSource
+import fr.ynosnava.nova.nav.NavSession
+import kotlin.math.roundToInt
+
+@Composable
+fun NovaRoot(vm: NovaViewModel) {
+    val prefs by Settings.prefs.collectAsStateWithLifecycle()
+    val fix by LocationSource.fix.collectAsStateWithLifecycle()
+    val nav by NavSession.state.collectAsStateWithLifecycle()
+    val free by NavSession.freeDrive.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dark = (LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val night = when (prefs.theme) { Theme.NIGHT -> true; Theme.DAY -> false; Theme.AUTO -> dark }
+
+    val map = remember { NovaMap(context, carScreen = false) }
+    var following by remember { mutableStateOf(true) }
+    var center by remember { mutableStateOf<LatLon?>(null) }
+    var zoom by remember { mutableDoubleStateOf(10.0) }
+    DisposableEffect(map) {
+        map.onFollowChange = { following = it }
+        map.onLongPress = { if (NavSession.state.value == null) vm.pick(it) }
+        map.onMarker = { id -> vm.station = vm.stations.firstOrNull { it.id == id } }
+        map.onIdle = { at, z -> center = at; zoom = z }
+        onDispose { map.destroy() }
+    }
+    LaunchedEffect(night) { map.setNight(night) }
+
+    val s = nav
+    val guidance = s?.guidance
+    // La flèche en trajet, collée à la route ; le point sinon.
+    LaunchedEffect(fix, guidance, s == null) {
+        val f = fix ?: return@LaunchedEffect
+        if (guidance != null) { map.moveTo(guidance.position, guidance.bearing, f.speed, true); map.setDriven(guidance.along) } else map.moveTo(f.at, f.bearing, f.speed, s != null)
+    }
+    LaunchedEffect(s?.route) { if (s != null) map.follow(true) }
+
+    val planning = vm.screen == Screen.PLAN || vm.screen == Screen.JOURNEY
+    val routes = vm.routes.value.orEmpty()
+    LaunchedEffect(s?.route, s?.hazards, routes, vm.selected, vm.mode, vm.screen) {
+        when {
+            s != null -> map.setRoutes(listOf(s.route), 0, s.hazards)
+            planning && vm.mode != TravelMode.TRANSIT -> map.setRoutes(routes, vm.selected)
+            else -> map.setRoutes(emptyList(), 0)
+        }
+    }
+    val shown = if (s != null || !planning || vm.mode != TravelMode.TRANSIT) null else vm.journey ?: vm.journeys.value?.firstOrNull()
+    LaunchedEffect(shown) { map.setJourney(shown) }
+    // Cadrer le trajet dès qu'il est connu, au-dessus du panneau.
+    LaunchedEffect(routes.getOrNull(vm.selected), shown, s == null) {
+        if (s != null) return@LaunchedEffect
+        val points = shown?.legs?.flatMap { it.shape } ?: routes.getOrNull(vm.selected)?.path?.points.takeIf { planning } ?: return@LaunchedEffect
+        fun px(v: Int) = with(density) { v.dp.roundToPx() }
+        map.fit(points, px(40), px(130), px(40), if (vm.screen == Screen.JOURNEY) map.view.height / 2 + px(30) else map.view.height / 2)
+    }
+    LaunchedEffect(center, zoom, prefs.showFuel, prefs.fuel, s == null) { center?.let { if (vm.screen == Screen.MAP || s?.route?.mode == TravelMode.CAR) vm.fuelAround(it, if (s != null && s.route.mode != TravelMode.CAR) 0.0 else zoom) } }
+    val fuelMarkers = remember(vm.stations, prefs.fuel, vm.screen, s?.route?.mode) {
+        val visible = if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
+        if (!visible) emptyList() else {
+            val cheap = vm.stations.mapNotNull { it.prices[prefs.fuel] }.minOrNull()
+            vm.stations.map { Marker(it.at, if (it.prices[prefs.fuel] == cheap) "cheap" else "fuel", it.price(prefs.fuel)?.removeSuffix(" €") ?: "", it.id) }
+        }
+    }
+    LaunchedEffect(fuelMarkers) { map.setMarkers(fuelMarkers) }
+
+    // L'écran reste allumé pendant le guidage.
+    DisposableEffect(s != null) {
+        val w = (context as? Activity)?.window
+        if (s != null) w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+    BackHandler(enabled = s != null || vm.station != null || vm.screen != Screen.MAP) {
+        when { vm.station != null -> vm.station = null; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
+    }
+
+    Box(Modifier.fillMaxSize().background(Nova.Void)) {
+        AndroidView({ map.view }, Modifier.fillMaxSize())
+        when {
+            s != null -> NavScreen(s, prefs, following, onRecenter = { map.follow(true) }, onOverview = {
+                fun px(v: Int) = with(density) { v.dp.roundToPx() }
+                map.fit(s.route.path.slice(guidance?.along ?: 0.0, s.route.length), px(40), px(200), px(40), px(160))
+            })
+            vm.screen == Screen.PLAN -> PlanScreen(vm, prefs)
+            vm.screen == Screen.JOURNEY -> JourneyScreen(vm)
+            vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, onRecenter = { map.follow(true) })
+        }
+        if (s == null) when (vm.screen) {
+            Screen.SEARCH -> SearchScreen(vm, prefs)
+            Screen.AROUND -> AroundScreen(vm, center)
+            Screen.TRIP -> TripScreen(vm)
+            Screen.TRAFFIC -> TrafficScreen(vm, prefs)
+            Screen.SETTINGS -> SettingsScreen(vm, prefs)
+            else -> Unit
+        }
+        vm.station?.let { StationCard(it, prefs.fuel, Modifier.align(Alignment.BottomCenter), onGo = { vm.station = null; if (s != null) NavSession.stop(); vm.pickStation(it) }, onClose = { vm.station = null }) }
+    }
+}
+
+fun NovaViewModel.pickStation(s: Station) = go(Place("Station ${s.city}", s.address, s.at))
+
+@Composable
+private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, limit: Int, zone: Boolean, center: LatLon?, onRecenter: () -> Unit) {
+    val prefs by Settings.prefs.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(12.dp)) {
+        Row(Modifier.fillMaxWidth().height(56.dp).panel(Nova.Signal.copy(alpha = .35f)).clickable { vm.searchFor(Target.TO) }.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+            Body("Où allez-vous ?", Modifier.weight(1f), color = Nova.Muted, size = 17.sp)
+            Mono("NOVA", color = Nova.Signal, size = 14.sp)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Shortcut("Maison") { prefs.home?.let(vm::go) ?: vm.searchFor(Target.HOME) }
+            Shortcut("Travail") { prefs.work?.let(vm::go) ?: vm.searchFor(Target.WORK) }
+            Shortcut("Horaires") { vm.around(center) }
+            Shortcut("Trafic") { vm.open(Screen.TRAFFIC) }
+            Shortcut("Réglages") { vm.open(Screen.SETTINGS) }
+        }
+        if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
+        Spacer(Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Body("© OpenStreetMap · OpenFreeMap", color = Nova.Muted, size = 10.sp)
+            Spacer(Modifier.weight(1f))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!following) Action("Recentrer", onClick = onRecenter)
+                if (speed > 1.4) SpeedBadge(speed, limit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shortcut(label: String, onClick: () -> Unit) = Box(Modifier.heightIn(min = 44.dp).clip(Nova.Button).background(Nova.Panel.copy(alpha = .95f)).border(1.dp, Nova.LineStrong, Nova.Button).clickable(onClick = onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+    Body(label, size = 14.sp, weight = FontWeight.Medium)
+}
+
+/** La limitation, et juste dessous la vitesse. Rouge dès qu'on dépasse. */
+@Composable
+fun SpeedBadge(speed: Double, limit: Int) {
+    val kmh = (speed * 3.6).roundToInt()
+    val over = limit > 0 && kmh > limit + 2
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics { contentDescription = "Vitesse $kmh kilomètres heure" + if (limit > 0) ", limite $limit" else "" }) {
+        if (limit > 0) Box(Modifier.size(62.dp).background(Color.White, CircleShape).border(7.dp, Color(0xFFD32F2F), CircleShape), contentAlignment = Alignment.Center) {
+            Mono("$limit", color = Color(0xFF12141F), size = if (limit > 99) 19.sp else 23.sp)
+        }
+        if (limit > 0) Spacer(Modifier.height(6.dp))
+        Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFF8E1B2C) else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Mono("$kmh", size = 28.sp)
+            Body("km/h", color = if (over) Nova.Ink else Nova.Muted, size = 11.sp)
+        }
+    }
+}
+
+@Composable
+private fun StationCard(s: Station, fuel: Fuel, modifier: Modifier, onGo: () -> Unit, onClose: () -> Unit) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
+    Body(s.address.ifBlank { "Station-service" }, size = 17.sp, weight = FontWeight.SemiBold)
+    Body(s.city, color = Nova.Muted)
+    Spacer(Modifier.height(10.dp))
+    for (f in Fuel.entries) s.price(f)?.let { p -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Body(f.label, Modifier.weight(1f), color = if (f == fuel) Nova.Signal else Nova.Ink); Mono(p, color = if (f == fuel) Nova.Signal else Nova.Ink) } }
+    Spacer(Modifier.height(12.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Action("Y aller", Modifier.weight(1f), filled = true, onClick = onGo); Action("Fermer", color = Nova.Muted, onClick = onClose) }
+}

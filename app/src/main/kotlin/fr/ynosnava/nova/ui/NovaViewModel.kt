@@ -1,0 +1,274 @@
+package fr.ynosnava.nova.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import fr.ynosnava.nova.core.*
+import fr.ynosnava.nova.data.Repository
+import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.nav.LocationSource
+import fr.ynosnava.nova.nav.NavSession
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+enum class Screen { MAP, SEARCH, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
+enum class Target { FROM, TO, HOME, WORK }
+
+class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)
+
+class NovaViewModel : ViewModel() {
+    var screen by mutableStateOf(Screen.MAP)
+    private val stack = ArrayList<Screen>()
+
+    fun open(s: Screen) { if (s != screen) { stack += screen; screen = s } }
+    /** Vrai si l'on a pu reculer d'un écran. */
+    fun back(): Boolean {
+        val previous = stack.removeLastOrNull() ?: return false
+        if (screen == Screen.PLAN) clearPlan()
+        screen = previous
+        return true
+    }
+    fun home() { stack.clear(); clearPlan(); screen = Screen.MAP }
+
+    // --- Recherche ---
+    var target by mutableStateOf(Target.TO)
+    var query by mutableStateOf("")
+        private set
+    var results by mutableStateOf(Load<List<Place>>())
+        private set
+    private var searching: Job? = null
+
+    fun searchFor(t: Target) { target = t; query = ""; results = Load(); open(Screen.SEARCH) }
+
+    fun type(text: String) {
+        query = text
+        searching?.cancel()
+        if (text.trim().length < 2) { results = Load(); return }
+        searching = viewModelScope.launch {
+            delay(300)
+            results = Load(results.value, busy = true)
+            Repository.attempt { Repository.search(text.trim(), LocationSource.fix.value?.at) }
+                .onSuccess { results = Load(it) }.onFailure { results = Load(error = Repository.explain(it)) }
+        }
+    }
+
+    fun choose(p: Place) {
+        when (target) {
+            Target.HOME -> { Settings.update { it.copy(home = p.copy(name = "Maison", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) }; back() }
+            Target.WORK -> { Settings.update { it.copy(work = p.copy(name = "Travail", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) }; back() }
+            Target.FROM -> { from = p; back(); refresh() }
+            Target.TO -> { if (screen == Screen.SEARCH) back(); go(p) }
+        }
+    }
+
+    // --- Préparation du trajet ---
+    /** Null : la position actuelle. */
+    var from by mutableStateOf<Place?>(null)
+        private set
+    var to by mutableStateOf<Place?>(null)
+        private set
+    var mode by mutableStateOf(TravelMode.CAR)
+        private set
+    var routes by mutableStateOf(Load<List<Route>>())
+        private set
+    var selected by mutableStateOf(0)
+    var journeys by mutableStateOf(Load<List<Journey>>())
+        private set
+    /** La durée de chaque mode, pour les comparer d'un coup d'œil. */
+    val durations = mutableStateMapOf<TravelMode, Double>()
+    var time by mutableStateOf<Instant?>(null)
+        private set
+    var arriveBy by mutableStateOf(false)
+        private set
+    var withBike by mutableStateOf(false)
+        private set
+    private var planning: Job? = null
+    private val cache = HashMap<TravelMode, List<Route>>()
+
+    fun go(p: Place) {
+        to = p
+        Settings.remember(p)
+        if (screen != Screen.PLAN) open(Screen.PLAN)
+        refresh()
+    }
+
+    fun pick(at: LatLon) { viewModelScope.launch { go(Repository.reverse(at)) } }
+
+    fun pickMode(m: TravelMode) { mode = m; plan() }
+    fun options(change: (RouteOptions) -> RouteOptions) { Settings.update { it.copy(options = change(it.options)) }; cache.remove(TravelMode.CAR); durations.remove(TravelMode.CAR); plan() }
+    fun schedule(at: Instant?, arrive: Boolean) { time = at; arriveBy = arrive; journeys = Load(); plan() }
+    fun bike(on: Boolean) { withBike = on; journeys = Load(); plan() }
+    fun swap() { val a = from; val b = to; if (b != null) { from = b; to = a ?: LocationSource.fix.value?.let { Place("Ma position", "", it.at) } ?: return; refresh() } }
+
+    fun refresh() { cache.clear(); durations.clear(); journeys = Load(); routes = Load(); plan() }
+
+    private fun clearPlan() { planning?.cancel(); routes = Load(); journeys = Load(); cache.clear(); durations.clear(); from = null; to = null; time = null; journey = null; original = null }
+
+    private fun plan() {
+        val end = to?.at ?: return
+        planning?.cancel()
+        planning = viewModelScope.launch {
+            routes = Load(cache[mode], busy = true)
+            // Le GPS peut mettre quelques secondes à se réveiller.
+            var start = from?.at ?: LocationSource.fix.value?.at
+            var tries = 0
+            while (start == null && tries++ < 20) { delay(500); start = LocationSource.fix.value?.at }
+            if (start == null) { val e = "Position inconnue. Activez le GPS ou choisissez un départ."; routes = Load(error = e); journeys = Load(error = e); return@launch }
+            if (mode == TravelMode.TRANSIT) loadJourneys(start, end) else loadRoutes(start, end, mode)
+            for (m in listOf(TravelMode.CAR, TravelMode.TRANSIT, TravelMode.BIKE, TravelMode.WALK)) {
+                if (m == mode || m in durations) continue
+                if (m == TravelMode.TRANSIT) { if (journeys.value == null) loadJourneys(start, end) }
+                // Personne ne marche 80 km ; inutile de solliciter le serveur.
+                else if (distance(start, end) < (when (m) { TravelMode.WALK -> 40_000; TravelMode.BIKE -> 150_000; else -> 3_000_000 })) {
+                    Repository.attempt { Repository.routes(start, end, m, Settings.now.options, alternates = if (m == TravelMode.CAR) 2 else 0) }.onSuccess { cache[m] = it; durations[m] = it.first().duration }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadRoutes(a: LatLon, b: LatLon, m: TravelMode) {
+        cache[m]?.let { selected = 0; routes = Load(it); durations[m] = it.first().duration; return }
+        selected = 0
+        routes = Load(busy = true)
+        Repository.attempt { Repository.routes(a, b, m, Settings.now.options, alternates = 2) }
+            .onSuccess { cache[m] = it; durations[m] = it.first().duration; routes = Load(it) }.onFailure { routes = Load(error = Repository.explain(it)) }
+    }
+
+    private suspend fun loadJourneys(a: LatLon, b: LatLon) {
+        if (journeys.value != null) return
+        journeys = Load(busy = true)
+        Repository.attempt { Repository.journeys(a, b, time ?: Instant.now(), arriveBy, withBike) }
+            .onSuccess { list -> journeys = Load(list); list.firstOrNull { !it.blocked }?.let { durations[TravelMode.TRANSIT] = it.duration.seconds.toDouble() } }
+            .onFailure { journeys = Load(error = Repository.explain(it)) }
+    }
+
+    fun start() {
+        val r = routes.value?.getOrNull(selected) ?: return
+        val d = to ?: return
+        NavSession.start(r, d)
+    }
+
+    // --- Trajet en transports ---
+    var journey by mutableStateOf<Journey?>(null)
+        private set
+    private var original: Journey? = null
+    val edited: Boolean get() = journey != null && journey !== original
+    var editing by mutableStateOf(false)
+        private set
+    var editError by mutableStateOf<String?>(null)
+
+    fun openJourney(j: Journey) { journey = j; original = j; editError = null; open(Screen.JOURNEY) }
+    fun restore() { journey = original; editError = null }
+
+    fun replace(index: Int, by: LegKind) {
+        val j = journey ?: return
+        if (editing) return
+        editing = true; editError = null
+        viewModelScope.launch {
+            Repository.attempt { Repository.replaceLeg(j, index, by) }.onSuccess { journey = it }.onFailure { editError = Repository.explain(it) }
+            editing = false
+        }
+    }
+
+    /** Lance le guidage à pied ou à vélo sur une seule étape du trajet. */
+    fun guide(leg: Leg) {
+        val a = leg.from.at ?: return
+        val b = leg.to.at ?: return
+        editing = true; editError = null
+        viewModelScope.launch {
+            val here = LocationSource.fix.value?.at?.takeIf { distance(it, a) < 1500 } ?: a
+            Repository.attempt { Repository.routes(here, b, if (leg.kind == LegKind.BIKE) TravelMode.BIKE else TravelMode.WALK, Settings.now.options).first() }
+                .onSuccess { NavSession.start(it, Place(leg.to.name, "", b)) }.onFailure { editError = Repository.explain(it) }
+            editing = false
+        }
+    }
+
+    // --- Arrêts et horaires ---
+    var stops by mutableStateOf(Load<List<StopPlace>>())
+        private set
+    var stop by mutableStateOf<StopPlace?>(null)
+        private set
+    var departures by mutableStateOf(Load<List<Departure>>())
+        private set
+    var trip by mutableStateOf(Load<Journey>())
+        private set
+    var stopQuery by mutableStateOf("")
+        private set
+    private var stopJob: Job? = null
+
+    fun around(center: LatLon?) {
+        open(Screen.AROUND); stop = null; stopQuery = ""
+        val at = LocationSource.fix.value?.at ?: center ?: return
+        stopJob?.cancel()
+        stopJob = viewModelScope.launch {
+            stops = Load(busy = true)
+            Repository.attempt { Repository.stopsAround(at) }.onSuccess { stops = Load(it) }.onFailure { stops = Load(error = Repository.explain(it)) }
+        }
+    }
+
+    fun typeStop(text: String) {
+        stopQuery = text; stop = null
+        stopJob?.cancel()
+        if (text.trim().length < 2) return
+        stopJob = viewModelScope.launch {
+            delay(350)
+            stops = Load(busy = true)
+            Repository.attempt { Repository.findStops(text.trim(), LocationSource.fix.value?.at) }.onSuccess { stops = Load(it) }.onFailure { stops = Load(error = Repository.explain(it)) }
+        }
+    }
+
+    fun openStop(s: StopPlace?) {
+        stop = s; stopJob?.cancel()
+        if (s == null) return
+        stopJob = viewModelScope.launch {
+            departures = Load(busy = true)
+            while (true) {
+                Repository.attempt { Repository.departures(s.id) }.onSuccess { departures = Load(it) }.onFailure { if (departures.value == null) departures = Load(error = Repository.explain(it)) }
+                delay(60_000)
+            }
+        }
+    }
+
+    fun pauseStops() { stopJob?.cancel() }
+
+    fun openTrip(d: Departure) {
+        trip = Load(busy = true); open(Screen.TRIP)
+        viewModelScope.launch { Repository.attempt { Repository.trip(d.tripId) }.onSuccess { trip = Load(it, if (it == null) "Course introuvable." else null) }.onFailure { trip = Load(error = Repository.explain(it)) } }
+    }
+
+    // --- Info trafic ---
+    var idfTraffic by mutableStateOf(Load<List<LineReport>>())
+        private set
+    var sncfTraffic by mutableStateOf(Load<List<LineReport>>())
+        private set
+
+    fun loadTraffic() {
+        val p = Settings.now
+        if (p.primKey.isNotBlank()) viewModelScope.launch { idfTraffic = Load(idfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.PRIM, p.primKey) }.onSuccess { idfTraffic = Load(it) }.onFailure { idfTraffic = Load(error = Repository.explain(it)) } }
+        if (p.sncfKey.isNotBlank()) viewModelScope.launch { sncfTraffic = Load(sncfTraffic.value, busy = true); Repository.attempt { Repository.traffic(Navitia.SNCF, p.sncfKey) }.onSuccess { sncfTraffic = Load(it) }.onFailure { sncfTraffic = Load(error = Repository.explain(it)) } }
+    }
+
+    // --- Carburants ---
+    var stations by mutableStateOf<List<Station>>(emptyList())
+        private set
+    var station by mutableStateOf<Station?>(null)
+    private var fuelAt: LatLon? = null
+    private var fuelKind: Fuel? = null
+    private var fuelJob: Job? = null
+
+    fun fuelAround(center: LatLon, zoom: Double) {
+        val p = Settings.now
+        if (!p.showFuel || zoom < 10.5) { if (stations.isNotEmpty()) stations = emptyList(); fuelAt = null; return }
+        if (fuelKind == p.fuel && fuelAt?.let { distance(it, center) < 5000 } == true) return
+        fuelJob?.cancel()
+        fuelJob = viewModelScope.launch {
+            delay(400)
+            Repository.attempt { Repository.stations(center, 15, p.fuel) }.onSuccess { stations = it; fuelAt = center; fuelKind = p.fuel }
+        }
+    }
+}

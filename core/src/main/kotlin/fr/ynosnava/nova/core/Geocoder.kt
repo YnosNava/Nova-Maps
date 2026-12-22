@@ -1,0 +1,44 @@
+package fr.ynosnava.nova.core
+
+import java.net.URLEncoder
+import java.util.Locale
+
+/** Recherche de lieux : Photon (OpenStreetMap) et la Base Adresse Nationale (Géoplateforme). */
+object Geocoder {
+    private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
+    private fun near(p: LatLon?) = p?.let { String.format(Locale.US, "&lat=%.4f&lon=%.4f", it.lat, it.lon) } ?: ""
+
+    fun photonUrl(text: String, near: LatLon?) = "https://photon.komoot.io/api/?q=${q(text)}&lang=fr&limit=8${near(near)}"
+    fun banUrl(text: String, near: LatLon?) = "https://data.geopf.fr/geocodage/search?q=${q(text)}&autocomplete=1&limit=5${near(near)}"
+    fun reverseUrl(p: LatLon) = String.format(Locale.US, "https://photon.komoot.io/reverse?lat=%.6f&lon=%.6f&lang=fr", p.lat, p.lon)
+
+    fun parsePhoton(body: String): List<Place> = parse(body).arr("features").mapNotNull { f ->
+        val p = f.obj("properties") ?: return@mapNotNull null
+        val at = point(f) ?: return@mapNotNull null
+        val street = listOfNotNull(p.str("housenumber"), p.str("street")).joinToString(" ")
+        val city = listOfNotNull(p.str("postcode"), p.str("city") ?: p.str("county")).joinToString(" ")
+        val name = p.str("name") ?: street.ifBlank { city }
+        if (name.isBlank()) return@mapNotNull null
+        val country = p.str("country")?.takeIf { p.str("countrycode") != "FR" }
+        Place(name, listOfNotNull(street.takeIf { it != name }, city.takeIf { it != name }, country).filter { it.isNotBlank() }.joinToString(", "), at)
+    }
+
+    fun parseBan(body: String): List<Place> = parse(body).arr("features").mapNotNull { f ->
+        val p = f.obj("properties") ?: return@mapNotNull null
+        if ((p.num("score") ?: 0.0) < 0.5) return@mapNotNull null
+        Place(p.str("name") ?: return@mapNotNull null, listOfNotNull(p.str("postcode"), p.str("city")).joinToString(" "), point(f) ?: return@mapNotNull null)
+    }
+
+    private fun point(f: kotlinx.serialization.json.JsonElement): LatLon? {
+        val c = f.obj("geometry").arr("coordinates")
+        return LatLon(c.getOrNull(1)?.text?.toDoubleOrNull() ?: return null, c.getOrNull(0)?.text?.toDoubleOrNull() ?: return null)
+    }
+
+    /** Un chiffre dans la recherche annonce une adresse : la base nationale passe alors devant. */
+    fun merge(text: String, photon: List<Place>, ban: List<Place>): List<Place> {
+        val all = if (text.any { it.isDigit() }) ban + photon else photon + ban
+        val out = ArrayList<Place>()
+        for (p in all) if (out.none { distance(it.at, p.at) < 60 && (it.name.equals(p.name, true) || it.detail == p.detail) }) out += p
+        return out.take(10)
+    }
+}
