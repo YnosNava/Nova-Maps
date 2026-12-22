@@ -10,6 +10,8 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.maps.ImageContent
+import org.maplibre.android.maps.ImageStretches
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
@@ -106,8 +108,14 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
                 image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
-                image("fuel", Icons.pill(Icons.PANEL)); image("cheap", Icons.pill(0xFF0F5132.toInt()))
-                image("shield-a", Icons.pill(0xFFC62828.toInt())); image("shield-n", Icons.pill(0xFFC62828.toInt())); image("shield-d", Icons.pill(0xFFF7D046.toInt()))
+                fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
+                    val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
+                    t.bitmap.density = context.resources.displayMetrics.densityDpi
+                    val middle = listOf(ImageStretches(t.edge, w - t.edge))
+                    withImage(id, t.bitmap, middle, middle, ImageContent(t.edge * .6f, t.edge * .4f, w - t.edge * .6f, w - t.edge * .4f))
+                }
+                tag("fuel", 0x66FFFFFF); tag("cheap", Icons.ONLINE, 0xFF10291C.toInt())
+                tag("shield-a", Icons.MOTORWAY); tag("shield-n", Icons.OFFLINE); tag("shield-d", Icons.ROAD)
             },
         ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); pose?.let { place(it, false) } }
     }
@@ -129,7 +137,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE),
             textAllowOverlap(true), iconIgnorePlacement(false)).withFilter(neq(get("fit"), literal(true))))
         s.addLayerBelow(SymbolLayer("prices", "markers").withProperties(
-            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(3f, 6f, 2f, 6f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
+            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(1f, 2f, 0f, 2f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }

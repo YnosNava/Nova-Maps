@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Presentation
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
@@ -188,29 +187,29 @@ private class Hud(context: Context) : View(context) {
         val w = 70 * dp
         val box = RectF(right - w, bottom - 56 * dp, right, bottom)
         val over = limit > 0 && kmh > limit + 2
-        canvas.drawRoundRect(box, 12 * dp, 12 * dp, fill(if (over) 0xFF8E1B2C.toInt() else Icons.PANEL))
+        canvas.drawRoundRect(box, 12 * dp, 12 * dp, fill(if (over) 0xFF3A1420.toInt() else Icons.PANEL))
         canvas.drawRoundRect(box, 12 * dp, 12 * dp, line(if (over) Icons.OFFLINE else 0x2EFFFFFF, 1f))
-        text(26f, Icons.TEXT, mono); canvas.drawText("$kmh", box.centerX(), baseline(box.top + 23 * dp), ink)
+        text(26f, if (over) Icons.OFFLINE else Icons.TEXT, mono); canvas.drawText("$kmh", box.centerX(), baseline(box.top + 23 * dp), ink)
         text(10f, 0xFF9A9EB5.toInt(), sans); canvas.drawText("km/h", box.centerX(), baseline(box.bottom - 12 * dp), ink)
         if (limit > 0) {
             val r = 29 * dp
             val cy = box.top - 7 * dp - r
-            canvas.drawCircle(box.centerX(), cy, r, fill(Color.WHITE))
-            canvas.drawCircle(box.centerX(), cy, r - 3.5f * dp, line(0xFFD32F2F.toInt(), 7f))
-            text(if (limit > 99) 18f else 22f, 0xFF12141F.toInt(), mono); canvas.drawText("$limit", box.centerX(), baseline(cy), ink)
+            canvas.drawCircle(box.centerX(), cy, r, fill(Icons.PANEL))
+            canvas.drawCircle(box.centerX(), cy, r - 1.75f * dp, line(Icons.OFFLINE, 3.5f))
+            text(if (limit > 99) 19f else 23f, Icons.TEXT, mono); canvas.drawText("$limit", box.centerX(), baseline(cy), ink)
         }
         // Sous la barre de boutons de l'hôte, à droite : panneau, danger, péage.
         var top = a.top + 76 * dp
         sign?.let { top = panel(canvas, it, right, top) + 8 * dp }
         hazard?.let { top = strip(canvas, it, Icons.WARN, right, top) + 8 * dp }
-        toll?.let { strip(canvas, it, Color.WHITE, right, top) }
+        toll?.let { strip(canvas, it, Icons.TEXT, right, top) }
     }
 
     private fun strip(c: Canvas, s: String, color: Int, right: Float, top: Float): Float {
         text(15f, color, sans)
         val w = ink.measureText(s) + 24 * dp
         val b = RectF(right - w, top, right, top + 34 * dp)
-        c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(color, 1.5f))
+        c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(color and 0xFFFFFF or (0xB0 shl 24), 1.2f))
         text(15f, color, sans); c.drawText(s, b.centerX(), baseline(b.centerY()), ink)
         return b.bottom
     }
@@ -219,13 +218,17 @@ private class Hud(context: Context) : View(context) {
         val head = listOfNotNull(s.exit?.let { "Sortie $it" }, s.refs.take(2).joinToString(" / ").ifBlank { null }).joinToString(" · ")
         val rows = listOfNotNull(head.ifBlank { null }) + s.towards.take(3)
         if (rows.isEmpty()) return top
-        text(16f, Color.WHITE, sans)
+        val accent = if (s.isMotorway) Icons.MOTORWAY else Icons.ROAD
+        text(16f, Icons.TEXT, sans)
         val w = minOf(rows.maxOf { ink.measureText(it) } + 28 * dp, width * .42f)
         val b = RectF(right - w, top, right, top + (rows.size * 22 + 14) * dp)
-        c.drawRoundRect(b, 7 * dp, 7 * dp, fill(if (s.isMotorway) Icons.ROAD_BLUE else 0xFF14653A.toInt()))
-        c.drawRoundRect(RectF(b).apply { inset(2 * dp, 2 * dp) }, 6 * dp, 6 * dp, line(Color.WHITE, 1.5f))
+        val round = android.graphics.Path().apply { addRoundRect(b, 12 * dp, 12 * dp, android.graphics.Path.Direction.CW) }
+        c.save(); c.clipPath(round)
+        c.drawRect(b, fill(Icons.PANEL)); c.drawRect(b.left, b.top, b.left + 5 * dp, b.bottom, fill(accent))
+        c.restore()
+        c.drawPath(round, line(accent and 0xFFFFFF or (0x80 shl 24), 1.2f))
         rows.forEachIndexed { i, r ->
-            text(16f, if (i == 0 && head.isNotBlank()) 0xFFFFE08A.toInt() else Color.WHITE, sans, Paint.Align.LEFT)
+            text(16f, if (i == 0 && head.isNotBlank()) accent else Icons.TEXT, sans, Paint.Align.LEFT)
             val fit = android.text.TextUtils.ellipsize(r, android.text.TextPaint(ink), w - 26 * dp, android.text.TextUtils.TruncateAt.END).toString()
             c.drawText(fit, b.left + 14 * dp, baseline(b.top + (18 + i * 22) * dp), ink)
         }

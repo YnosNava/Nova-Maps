@@ -24,7 +24,11 @@ object Icons {
     const val WARN = 0xFFF5B544.toInt()
     const val TEXT = 0xFFEEF0F6.toInt()
     const val DIM = 0xFF4B4F63.toInt()
-    const val ROAD_BLUE = 0xFF1D4FA3.toInt()
+    const val MOTORWAY = 0xFF6EA8FF.toInt()
+    const val ROAD = 0xFFF2CC5B.toInt()
+
+    /** La police à chasse fixe de l'appli, posée au démarrage. */
+    var face: Typeface = Typeface.DEFAULT_BOLD
 
     private fun draw(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap = createBitmap(w, h).also { Canvas(it).block() }
     private fun stroke(color: Int, width: Float) = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; this.color = color; strokeWidth = width; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -53,28 +57,37 @@ object Icons {
         drawPath(p, stroke(VOID, 3f)); drawPath(p, fill(color)); drawCircle(24f, 18f, 6f, fill(VOID))
     }
 
+    /** Le socle commun des repères : une tuile sombre au trait fin, comme les cartes de l'appli. */
+    private fun Canvas.tile(line: Int) {
+        val r = RectF(3f, 3f, 45f, 45f)
+        drawRoundRect(r, 13f, 13f, fill(PANEL)); drawRoundRect(r, 13f, 13f, stroke(line, 2.6f))
+    }
+
     fun toll(size: Int): Bitmap = draw(size, size) {
         scale(size / 48f, size / 48f)
-        drawCircle(24f, 24f, 22f, fill(VOID)); drawCircle(24f, 24f, 20f, fill(Color.WHITE)); drawCircle(24f, 24f, 18f, stroke(0xFFD32F2F.toInt(), 5f))
-        drawText("€", 24f, 33f, label(25f, 0xFF12141F.toInt()))
+        tile(TEXT)
+        val p = label(27f, TEXT)
+        drawText("€", 24f, 24f - (p.ascent() + p.descent()) / 2, p)
     }
 
     /** Zone de danger : un triangle, jamais la position d'un radar. */
     fun danger(size: Int): Bitmap = draw(size, size) {
         scale(size / 48f, size / 48f)
-        val p = Path().apply { moveTo(24f, 7f); lineTo(43f, 40f); lineTo(5f, 40f); close() }
-        drawPath(p, stroke(VOID, 9f)); drawPath(p, stroke(WARN, 5f)); drawPath(p, fill(WARN))
-        drawLine(24f, 18f, 24f, 27f, stroke(VOID, 4.6f))
-        drawCircle(24f, 34f, 2.7f, fill(VOID))
+        tile(WARN)
+        drawPath(Path().apply { moveTo(24f, 13f); lineTo(35f, 33f); lineTo(13f, 33f); close() }, stroke(WARN, 2.8f))
+        drawLine(24f, 20.5f, 24f, 25.5f, stroke(WARN, 2.6f)); drawCircle(24f, 29.6f, 1.6f, fill(WARN))
     }
 
-    fun pill(color: Int): Bitmap = draw(48, 36) {
-        drawRoundRect(RectF(1f, 1f, 47f, 35f), 10f, 10f, fill(color)); drawRoundRect(RectF(1f, 1f, 47f, 35f), 10f, 10f, stroke(0x55FFFFFF, 1.5f))
+    /** Une étiquette dont seul le centre s'étire : les coins restent nets quelle que soit la longueur du texte. */
+    class Tag(val bitmap: Bitmap, val edge: Float)
+    fun tag(px: Float, line: Int, back: Int = PANEL): Tag {
+        val s = (24 * px).toInt(); val r = 6 * px; val w = 1.3f * px
+        return Tag(draw(s, s) { val f = RectF(w, w, s - w, s - w); drawRoundRect(f, r, r, fill(back)); drawRoundRect(f, r, r, stroke(line, w)) }, r + w)
     }
 
     fun stop(size: Int): Bitmap = draw(size, size) { val c = size / 2f; drawCircle(c, c, c * .9f, fill(VOID)); drawCircle(c, c, c * .62f, fill(Color.WHITE)) }
 
-    private fun label(size: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = size; this.color = color; typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+    private fun label(size: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = size; this.color = color; typeface = face }
 
     /** Une flèche coudée, tige en bas, tournée de [angle] degrés (0 = tout droit). */
     private fun Canvas.bent(angle: Float, x: Float, ink: Paint, top: Float = 3f) {

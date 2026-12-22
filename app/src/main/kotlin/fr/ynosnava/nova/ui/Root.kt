@@ -172,12 +172,12 @@ fun SpeedBadge(speed: Double, limit: Int) {
     val kmh = (speed * 3.6).roundToInt()
     val over = limit > 0 && kmh > limit + 2
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics { contentDescription = "Vitesse $kmh kilomètres heure" + if (limit > 0) ", limite $limit" else "" }) {
-        if (limit > 0) Box(Modifier.size(62.dp).background(Color.White, CircleShape).border(7.dp, Color(0xFFD32F2F), CircleShape), contentAlignment = Alignment.Center) {
-            Mono("$limit", color = Color(0xFF12141F), size = if (limit > 99) 19.sp else 23.sp)
+        if (limit > 0) Box(Modifier.size(62.dp).background(Nova.Panel, CircleShape).border(3.5.dp, Nova.Offline, CircleShape), contentAlignment = Alignment.Center) {
+            Mono("$limit", size = if (limit > 99) 19.sp else 23.sp)
         }
         if (limit > 0) Spacer(Modifier.height(6.dp))
-        Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFF8E1B2C) else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Mono("$kmh", size = 28.sp)
+        Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFF3A1420) else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Mono("$kmh", color = if (over) Nova.Offline else Nova.Ink, size = 28.sp)
             Body("km/h", color = if (over) Nova.Ink else Nova.Muted, size = 11.sp)
         }
     }

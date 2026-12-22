@@ -69,9 +69,9 @@ object MapStyle {
                     putJsonObject("layout") {
                         put("symbol-placement", "line"); put("symbol-spacing", 380); put("text-field", buildJsonArray { add("get"); add("ref") })
                         font("Noto Sans Bold"); put("text-size", 10.5); put("text-rotation-alignment", "viewport"); put("icon-rotation-alignment", "viewport"); put("text-pitch-alignment", "viewport"); put("icon-pitch-alignment", "viewport")
-                        put("icon-image", "shield-$id"); put("icon-text-fit", "both"); putJsonArray("icon-text-fit-padding") { add(2); add(4); add(1); add(4) }
+                        put("icon-image", "shield-$id"); put("icon-text-fit", "both"); putJsonArray("icon-text-fit-padding") { add(0); add(1); add(0); add(1) }
                     }
-                    putJsonObject("paint") { put("text-color", if (id == "d") "#12141f" else "#ffffff") }
+                    putJsonObject("paint") { put("text-color", when (id) { "a" -> "#9cc3ff"; "n" -> "#ff9dab"; else -> "#f2cc5b" }) }
                 }
                 addJsonObject {
                     put("id", "water-name"); put("type", "symbol"); put("source", "osm"); put("source-layer", "water_name")

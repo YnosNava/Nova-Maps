@@ -11,6 +11,7 @@ class NovaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         MapLibre.getInstance(this)
+        androidx.core.content.res.ResourcesCompat.getFont(this, R.font.jetbrains_mono_extrabold)?.let { fr.ynosnava.nova.map.Icons.face = it }
         Settings.init(this)
         Repository.init(this)
         LocationSource.init(this)

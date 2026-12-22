@@ -90,17 +90,18 @@ private fun LaneRow(lanes: List<Lane>) {
     Image(bmp, "Voie à suivre : " + lanes.mapIndexedNotNull { i, l -> if (l.good) "${i + 1}" else null }.joinToString(", ") + " sur ${lanes.size}", Modifier.height(46.dp))
 }
 
-/** Le panneau de direction, bleu sur autoroute, vert ailleurs, comme au bord de la route. */
+/** La direction à prendre : une carte de l'appli, au liseré bleu sur autoroute, jaune ailleurs. */
 @Composable
-fun RoadSign(sign: Sign) = Row(
-    Modifier.clip(RoundedCornerShape(8.dp)).background(if (sign.isMotorway) Color(0xFF1D4FA3) else Color(0xFF14653A)).border(2.dp, Color.White, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    Column {
-        sign.exit?.let { Body("Sortie $it", color = Color.White, size = 13.sp, weight = FontWeight.SemiBold); Spacer(Modifier.height(4.dp)) }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            sign.refs.take(2).forEach { r -> Box(Modifier.padding(end = 8.dp).clip(RoundedCornerShape(4.dp)).background(if (r.startsWith("A") || r.startsWith("N")) Color(0xFFC62828) else Color(0xFFF7D046)).padding(horizontal = 6.dp, vertical = 2.dp)) { Mono(r, color = if (r.startsWith("A") || r.startsWith("N")) Color.White else Color.Black, size = 14.sp) } }
-            Column { sign.towards.take(3).forEach { Body(it, color = Color.White, size = 16.sp, weight = FontWeight.SemiBold, lines = 1) } }
+fun RoadSign(sign: Sign) {
+    val accent = Color(if (sign.isMotorway) Icons.MOTORWAY else Icons.ROAD)
+    Row(Modifier.panel(accent.copy(alpha = .5f)).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.width(5.dp).fillMaxHeight().background(accent))
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                sign.exit?.let { Body("Sortie $it", color = Nova.Muted, size = 14.sp, weight = FontWeight.Medium) }
+                sign.refs.take(2).forEach { Mono(it, color = accent, size = 16.sp) }
+            }
+            sign.towards.take(3).forEach { Body(it, size = 16.sp, weight = FontWeight.SemiBold, lines = 1) }
         }
     }
 }
