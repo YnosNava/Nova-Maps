@@ -14,6 +14,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Guidage avec flèche, temps restant, distance, heure d'arrivée, vitesse, et annonces à l'avance.
 - Recalcul automatique si vous quittez l'itinéraire. Voix facultative, coupée par défaut.
 - **Étapes** : ajoutez-les avant ou pendant le trajet, et faites-les glisser pour changer l'ordre.
+- **Autres itinéraires** : à comparer et à prendre en cours de route, sur le téléphone comme dans la voiture.
 - Recherche sur la carte : résultats numérotés, et « Rechercher dans cette zone » quand vous la déplacez.
 
 **Voiture**
