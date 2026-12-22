@@ -64,10 +64,8 @@ object Icons {
         scale(size / 48f, size / 48f)
         val p = Path().apply { moveTo(24f, 7f); lineTo(43f, 40f); lineTo(5f, 40f); close() }
         drawPath(p, stroke(VOID, 9f)); drawPath(p, stroke(WARN, 5f)); drawPath(p, fill(WARN))
-        val ink = stroke(VOID, 3f)
-        drawCircle(24f, 33f, 2.4f, fill(VOID))
-        drawArc(RectF(17f, 24f, 31f, 38f), 215f, 110f, false, ink)
-        drawArc(RectF(12f, 19f, 36f, 43f), 230f, 80f, false, ink)
+        drawLine(24f, 18f, 24f, 27f, stroke(VOID, 4.6f))
+        drawCircle(24f, 34f, 2.7f, fill(VOID))
     }
 
     fun pill(color: Int): Bitmap = draw(48, 36) {

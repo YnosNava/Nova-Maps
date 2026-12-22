@@ -68,7 +68,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         display?.release(); display = null
     }
 
-    private val surface = object : SurfaceCallback {
+    internal val surface = object : SurfaceCallback {
         override fun onSurfaceAvailable(container: SurfaceContainer) {
             val s = container.surface ?: return
             release()

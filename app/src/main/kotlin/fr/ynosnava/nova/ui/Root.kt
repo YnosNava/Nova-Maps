@@ -140,7 +140,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
             Mono("NOVA", color = Nova.Signal, size = 14.sp)
         }
         Spacer(Modifier.height(8.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Shortcut("Maison") { prefs.home?.let(vm::go) ?: vm.searchFor(Target.HOME) }
             Shortcut("Travail") { prefs.work?.let(vm::go) ?: vm.searchFor(Target.WORK) }
             Shortcut("Horaires") { vm.around(center) }
@@ -161,8 +161,8 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
 }
 
 @Composable
-private fun Shortcut(label: String, onClick: () -> Unit) = Box(Modifier.heightIn(min = 44.dp).clip(Nova.Button).background(Nova.Panel.copy(alpha = .95f)).border(1.dp, Nova.LineStrong, Nova.Button).clickable(onClick = onClick).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-    Body(label, size = 14.sp, weight = FontWeight.Medium)
+private fun Shortcut(label: String, onClick: () -> Unit) = Box(Modifier.heightIn(min = 44.dp).clip(Nova.Button).background(Nova.Panel.copy(alpha = .95f)).border(1.dp, Nova.LineStrong, Nova.Button).clickable(onClick = onClick).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+    Body(label, size = 13.sp, weight = FontWeight.Medium)
 }
 
 /** La limitation, et juste dessous la vitesse. Rouge dès qu'on dépasse. */

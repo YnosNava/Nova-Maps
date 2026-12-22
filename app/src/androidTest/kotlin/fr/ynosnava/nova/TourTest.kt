@@ -74,6 +74,7 @@ class TourTest {
             // Transports, puis remplacement d'une étape.
             ui { LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())); vm.pickMode(TravelMode.TRANSIT); vm.go(Place("Tour Eiffel", "Paris", LatLon(48.8583, 2.2945))) }
             until("transports") { !vm.journeys.value.isNullOrEmpty() }; Thread.sleep(7000); shot("08-transports")
+            for (j in vm.journeys.value!!) { val wait = java.time.Duration.between(Instant.now(), j.start).toMinutes(); assertTrue("départ dans $wait min", wait in -3..180) }
             ui { vm.openJourney(vm.journeys.value!!.first()) }; Thread.sleep(4000); shot("09-detail")
             val last = vm.journey!!.legs.lastIndex
             ui { vm.replace(last, LegKind.BIKE) }

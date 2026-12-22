@@ -63,4 +63,5 @@ dependencies {
     implementation(libs.serialization.json)
     androidTestImplementation(libs.test.runner)
     androidTestImplementation(libs.test.ext)
+    androidTestImplementation(libs.car.app.testing)
 }

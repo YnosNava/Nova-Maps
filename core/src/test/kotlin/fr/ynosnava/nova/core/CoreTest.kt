@@ -123,6 +123,12 @@ class CoreTest {
         assertEquals("12 Rue de Rivoli", Geocoder.merge("12 rue", ph, ban)[0].name); assertEquals("Gare de Lyon", Geocoder.merge("gare", ph, ban)[0].name)
     }
 
+    @Test fun `les voies du virage suivant ne s'affichent pas trop tot`() {
+        val late = route.let { r -> r.copy(lanes = listOf(LaneGroup(r.steps[1].along + 12, r.lanes[0].lanes))) }
+        assertNull(Navigator(late).update(fix(2700.0)).lanes)
+        assertNotNull(Navigator(late).update(fix(3005.0)).lanes)
+    }
+
     // --- Transports ---
     private val t0 = Instant.parse("2026-12-22T09:00:00Z")
     private fun at(min: Long) = t0 + Duration.ofMinutes(min)
@@ -153,7 +159,7 @@ class CoreTest {
     }
 
     @Test fun `alertes Transitous`() {
-        fun plan(effect: String, start: String, end: String) = Transitous.parsePlan("""{"itineraries":[{"legs":[{"mode":"SUBWAY","displayName":"6","routeColor":"6ECA97","routeTextColor":"000000","startTime":"2026-12-22T09:48:00Z","endTime":"2026-12-22T09:58:00Z","headsign":"Étoile","realTime":true,
+        fun plan(effect: String, start: String, end: String) = Transitous.parsePlan("""{"itineraries":[{"legs":[{"tripTo":{"name":"Charles de Gaulle"},"mode":"SUBWAY","displayName":"6","routeColor":"6ECA97","routeTextColor":"000000","startTime":"2026-12-22T09:48:00Z","endTime":"2026-12-22T09:58:00Z","headsign":"Étoile","realTime":true,
           "from":{"name":"Denfert-Rochereau","lat":48.83,"lon":2.33,"departure":"2026-12-22T09:48:00Z","scheduledDeparture":"2026-12-22T09:45:00Z"},"to":{"name":"Bir-Hakeim","lat":48.85,"lon":2.28,"arrival":"2026-12-22T09:58:00Z"},
           "legGeometry":{"points":"","precision":6},"alerts":[{"effect":"$effect","headerText":"Trafic interrompu","descriptionText":"<b>Panne</b>","impactPeriod":[{"start":"$start","end":"$end"}]}]}]}]}""").single()
         val j = plan("NO_SERVICE", "2026-12-22T09:18:00Z", "1970-01-01T00:00:00Z")

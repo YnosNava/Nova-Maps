@@ -89,7 +89,8 @@ class Navigator(val route: Route, val hazards: List<Hazard> = emptyList()) {
     private fun lanesAhead(limit: Int, next: Step?): LaneGroup? {
         if (route.mode != TravelMode.CAR) return null
         val reach = if (limit >= 90) 1200.0 else 400.0
-        val bound = (next?.along ?: return null) + 30
+        // Rien au-delà de la prochaine manœuvre : ces voies-là concernent la suivante.
+        val bound = (next?.along ?: return null) + 3
         return route.lanes.firstOrNull { it.along >= along - 5 }?.takeIf { it.along - along < reach && it.along <= bound }
     }
 

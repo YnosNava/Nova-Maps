@@ -68,7 +68,10 @@ data class Route(
 ) {
     val length: Double get() = path.length
     val via: String
-        get() = steps.filter { it.ref.isNotBlank() || it.road.isNotBlank() }.maxByOrNull { it.length }
-            ?.let { it.ref.substringBefore(";").trim().ifBlank { it.road } } ?: ""
+        get() {
+            val by = steps.groupBy { it.ref.substringBefore(";").trim().ifBlank { it.road } }.filterKeys { it.isNotBlank() }
+                .mapValues { (_, s) -> s.sumOf { it.length } }.entries.sortedByDescending { it.value }
+            return by.take(2).filterIndexed { i, e -> i == 0 || e.value > length * .12 }.joinToString(" et ") { it.key }
+        }
     fun limitAt(along: Double): Int = limits.getOrElse(path.segmentAt(along)) { 0 }
 }

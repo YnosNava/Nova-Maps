@@ -7,6 +7,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 val PARIS: ZoneId = ZoneId.of("Europe/Paris")
@@ -84,8 +85,10 @@ object Transitous {
     private const val URL = "https://api.transitous.org/api"
 
     fun planUrl(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean = false, bike: Boolean = false, busOnly: Boolean = false): String {
+        // Pas de fraction de seconde : le serveur les lit de travers et décale le départ.
+        val at = time.truncatedTo(ChronoUnit.SECONDS)
         val access = if (bike) "WALK,BIKE" else "WALK"
-        return "$URL/v6/plan?fromPlace=${enc(coord(from))}&toPlace=${enc(coord(to))}&time=${enc(time.toString())}" +
+        return "$URL/v6/plan?fromPlace=${enc(coord(from))}&toPlace=${enc(coord(to))}&time=${enc(at.toString())}" +
             "&arriveBy=$arriveBy&numItineraries=5&detailedLegs=true&useRoutedTransfers=true&directModes=" +
             "&preTransitModes=${enc(access)}&postTransitModes=${enc(access)}" +
             (if (bike) "&maxPreTransitTime=1800&maxPostTransitTime=1800" else "&maxPreTransitTime=1500&maxPostTransitTime=1500") +
@@ -129,6 +132,13 @@ object Transitous {
         else -> LegKind.OTHER
     }
 
+    /** Les RER affichent un code de mission (« IVIS ») : on préfère le nom du terminus. */
+    private fun direction(e: JsonElement): String {
+        val h = e.str("headsign") ?: ""
+        val end = e.obj("tripTo").str("name")
+        return if (end != null && (h.isBlank() || h.matches(Regex("[A-Z]{4}\\d*")))) (if (h.isBlank()) end else "$end ($h)") else h
+    }
+
     private fun call(e: JsonElement?, departure: Boolean): StopCall {
         val t = instant(e.str(if (departure) "departure" else "arrival") ?: e.str(if (departure) "arrival" else "departure"))
         val s = instant(e.str(if (departure) "scheduledDeparture" else "scheduledArrival") ?: e.str(if (departure) "scheduledArrival" else "scheduledDeparture"))
@@ -151,7 +161,7 @@ object Transitous {
             kind = k, from = from, to = to, start = start, end = end,
             line = if (k.street) "" else line,
             color = hex(e.str("routeColor")), textColor = hex(e.str("routeTextColor")),
-            headsign = e.str("headsign") ?: "", agency = e.str("agencyName") ?: "",
+            headsign = direction(e), agency = e.str("agencyName") ?: "",
             stops = e.arr("intermediateStops").map { call(it, true) },
             shape = shape.ifEmpty { listOfNotNull(from.at, to.at) },
             distance = e.num("distance") ?: 0.0,
@@ -196,7 +206,7 @@ object Transitous {
         val time = c.time ?: return@mapNotNull null
         val line = e.str("displayName") ?: e.str("routeShortName") ?: ""
         Departure(
-            line, kind(e.str("mode"), line), hex(e.str("routeColor")), hex(e.str("routeTextColor")), e.str("headsign") ?: "",
+            line, kind(e.str("mode"), line), hex(e.str("routeColor")), hex(e.str("routeTextColor")), direction(e),
             time, c.scheduled ?: time, e.bool("realTime"), e.bool("cancelled") || e.bool("tripCancelled"), c.track, e.str("tripId") ?: "",
             (e.arr("alerts") + e.obj("place").arr("alerts")).mapNotNull { alert(it, time, time) }.distinct(),
         )

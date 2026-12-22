@@ -38,7 +38,11 @@ object Geocoder {
     fun merge(text: String, photon: List<Place>, ban: List<Place>): List<Place> {
         val all = if (text.any { it.isDigit() }) ban + photon else photon + ban
         val out = ArrayList<Place>()
-        for (p in all) if (out.none { distance(it.at, p.at) < 60 && (it.name.equals(p.name, true) || it.detail == p.detail) }) out += p
+        for (p in all) {
+            // Une gare compte dix entrées dans OpenStreetMap ; une seule suffit.
+            val twin = out.any { val d = distance(it.at, p.at); (d < 700 && it.name.equals(p.name, true)) || (d < 60 && it.detail == p.detail) }
+            if (!twin) out += p
+        }
         return out.take(10)
     }
 }

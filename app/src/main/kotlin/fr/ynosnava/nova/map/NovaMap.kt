@@ -112,7 +112,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     private fun decorate(s: Style) {
         for (id in listOf("alt", "route", "zones", "legs", "markers", "puck")) s.addSource(GeoJsonSource(id))
         val width = { a: Float, b: Float, c: Float -> interpolate(exponential(1.5f), zoom(), stop(6, a), stop(14, b), stop(18, c)) }
-        fun below(l: LineLayer) = if (s.getLayer("road-name") != null) s.addLayerBelow(l, "road-name") else s.addLayer(l)
+        fun below(l: LineLayer) = if (s.getLayer("shield-a") != null) s.addLayerBelow(l, "shield-a") else s.addLayer(l)
         fun lineLayer(id: String, source: String, color: Int, a: Float, b: Float, c: Float) = LineLayer(id, source).withProperties(
             lineColor(color), lineWidth(width(a, b, c)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
         below(lineLayer("alt-line", "alt", 0xFF5B6B86.toInt(), 3f, 7f, 16f))
@@ -142,8 +142,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         drawRoutes(); drawMarkers()
     }
 
-    /** Efface la partie déjà parcourue, par pas de 25 m pour ménager le téléphone. */
-    fun setDriven(along: Double) { if (kotlin.math.abs(along - driven) > 25) { driven = along; drawRoutes() } }
+    /** Efface la partie déjà parcourue, par pas de 10 m pour ménager le téléphone. */
+    fun setDriven(along: Double) { if (kotlin.math.abs(along - driven) > 10) { driven = along; drawRoutes() } }
 
     private fun drawRoutes() {
         val r = routes.getOrNull(selected)
