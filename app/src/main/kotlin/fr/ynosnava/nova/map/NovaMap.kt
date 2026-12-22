@@ -16,14 +16,21 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression.FormatOption
+import org.maplibre.android.style.expressions.Expression.color
 import org.maplibre.android.style.expressions.Expression.eq
 import org.maplibre.android.style.expressions.Expression.exponential
+import org.maplibre.android.style.expressions.Expression.format
+import org.maplibre.android.style.expressions.Expression.formatEntry
 import org.maplibre.android.style.expressions.Expression.get
 import org.maplibre.android.style.expressions.Expression.interpolate
+import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
 import org.maplibre.android.style.expressions.Expression.neq
 import org.maplibre.android.style.expressions.Expression.stop
+import org.maplibre.android.style.expressions.Expression.switchCase
 import org.maplibre.android.style.expressions.Expression.zoom
+import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
@@ -56,6 +63,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         private set
     var onFollowChange: (Boolean) -> Unit = {}
     var onMarker: (String) -> Unit = {}
+    /** L'utilisateur a bougé la carte lui-même. */
+    var onGesture: () -> Unit = {}
     var onLongPress: (LatLon) -> Unit = {}
     var onIdle: (LatLon, Double) -> Unit = { _, _ -> }
 
@@ -79,13 +88,13 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             m.uiSettings.isLogoEnabled = false
             m.uiSettings.isCompassEnabled = false
             m.setMaxPitchPreference(60.0)
-            m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) follow(false) }
+            m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { follow(false); onGesture() } }
             m.addOnCameraIdleListener { m.cameraPosition.target?.let { onIdle(LatLon(it.latitude, it.longitude), m.cameraPosition.zoom) } }
             m.addOnMapLongClickListener { onLongPress(LatLon(it.latitude, it.longitude)); true }
             m.addOnMapClickListener { p ->
                 val at = m.projection.toScreenLocation(p)
                 val r = 24f
-                val hit = m.queryRenderedFeatures(android.graphics.RectF(at.x - r, at.y - r, at.x + r, at.y + r), "markers").firstOrNull { it.hasProperty("id") && it.getStringProperty("id").isNotEmpty() }
+                val hit = m.queryRenderedFeatures(android.graphics.RectF(at.x - r, at.y - r, at.x + r, at.y + r), "markers", "fuel-bubbles", "fuel-dots").firstOrNull { it.hasProperty("id") && it.getStringProperty("id").isNotEmpty() }
                 if (hit != null) onMarker(hit.getStringProperty("id"))
                 hit != null
             }
@@ -93,7 +102,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         }
     }
 
-    fun destroy() { animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
+    init { if (!carScreen) NovaMapDebug.last = this }
+
+    fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
 
     fun setNight(value: Boolean) {
         if (night == value) return
@@ -108,20 +119,21 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
                 image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
+                image("bubble", Icons.bubble(px(46), Icons.TEXT)); image("bubble-cheap", Icons.bubble(px(46), Icons.ONLINE))
+                image("place", Icons.bubble(px(34), Icons.SIGNAL)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
                     val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
                     t.bitmap.density = context.resources.displayMetrics.densityDpi
                     val middle = listOf(ImageStretches(t.edge, w - t.edge))
                     withImage(id, t.bitmap, middle, middle, ImageContent(t.edge * .6f, t.edge * .4f, w - t.edge * .6f, w - t.edge * .4f))
                 }
-                tag("fuel", 0x66FFFFFF); tag("cheap", Icons.ONLINE, 0xFF10291C.toInt())
                 tag("shield-a", Icons.MOTORWAY); tag("shield-n", Icons.OFFLINE); tag("shield-d", Icons.ROAD)
             },
-        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); pose?.let { place(it, false) } }
+        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); drawFuel(); pose?.let { place(it, false) } }
     }
 
     private fun decorate(s: Style) {
-        for (id in listOf("alt", "route", "zones", "legs", "markers", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("alt", "route", "zones", "legs", "fuel", "markers", "puck")) s.addSource(GeoJsonSource(id))
         val width = { a: Float, b: Float, c: Float -> interpolate(exponential(1.5f), zoom(), stop(6, a), stop(14, b), stop(18, c)) }
         fun below(l: LineLayer) = if (s.getLayer("shield-a") != null) s.addLayerBelow(l, "shield-a") else s.addLayer(l)
         fun lineLayer(id: String, source: String, color: Int, a: Float, b: Float, c: Float) = LineLayer(id, source).withProperties(
@@ -134,10 +146,16 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         below(LineLayer("legs-ride", "legs").withProperties(lineColor(get("color")), lineWidth(width(3f, 6f, 11f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
         below(LineLayer("legs-street", "legs").withProperties(lineColor(get("color")), lineWidth(width(2f, 4.5f, 8f)), lineDasharray(arrayOf(0.6f, 1.4f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(eq(get("street"), literal(true))))
         s.addLayer(SymbolLayer("markers", "markers").withProperties(
-            iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE),
-            textAllowOverlap(true), iconIgnorePlacement(false)).withFilter(neq(get("fit"), literal(true))))
-        s.addLayerBelow(SymbolLayer("prices", "markers").withProperties(
-            iconImage(get("icon")), iconTextFit(Property.ICON_TEXT_FIT_BOTH), iconTextFitPadding(arrayOf(4f, 7f, 4f, 7f)), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Color.WHITE)).withFilter(eq(get("fit"), literal(true))), "markers")
+            iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Icons.VOID),
+            textAllowOverlap(true), iconIgnorePlacement(false)))
+        // Les stations : un point toujours visible, et la bulle de prix dès qu'il y a la place.
+        s.addLayerBelow(CircleLayer("fuel-dots", "fuel").withProperties(
+            circleColor(switchCase(eq(get("icon"), literal("bubble-cheap")), color(Icons.ONLINE), color(Icons.TEXT))), circleStrokeColor(Icons.VOID), circleStrokeWidth(1f),
+            circleRadius(interpolate(linear(), zoom(), stop(7, 1.4f), stop(11, 3f), stop(14, 5f)))), "markers")
+        s.addLayerBelow(SymbolLayer("fuel-bubbles", "fuel").withProperties(
+            iconImage(get("icon")), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
+            textField(format(formatEntry(get("fuel"), FormatOption.formatFontScale(0.72)), formatEntry(literal("\n")), formatEntry(get("label")))),
+            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(Icons.VOID)), "markers")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }
@@ -177,6 +195,28 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         }))
     }
 
+    private var fuel: List<FuelPin> = emptyList()
+    fun setFuel(list: List<FuelPin>) { if (list != fuel) { fuel = list; drawFuel() } }
+
+    private fun drawFuel() {
+        source("fuel")?.setGeoJson(FeatureCollection.fromFeatures(fuel.map { p ->
+            Feature.fromGeometry(p.station.at.point()).apply {
+                addStringProperty("id", "station:" + p.station.id); addStringProperty("fuel", p.fuel.label.removePrefix("SP95-")); addStringProperty("label", p.label)
+                // La moins chère passe avant toutes les autres quand la place manque.
+                addNumberProperty("rank", if (p.cheapest) -1 else p.price); addStringProperty("icon", if (p.cheapest) "bubble-cheap" else "bubble")
+            }
+        }))
+    }
+
+    /** Le cadre visible entre deux hauteurs d'écran, du coin sud-ouest au coin nord-est. */
+    fun area(top: Float = 0f, bottom: Float = view.height.toFloat()): Pair<LatLon, LatLon>? {
+        val m = map ?: return null
+        if (view.width == 0 || view.height == 0) return null
+        val w = view.width.toFloat()
+        val c = listOf(0f to top, w to top, 0f to bottom, w to bottom).map { (x, y) -> m.projection.fromScreenLocation(android.graphics.PointF(x, y)) }
+        return LatLon(c.minOf { it.latitude }, c.minOf { it.longitude }) to LatLon(c.maxOf { it.latitude }, c.maxOf { it.longitude })
+    }
+
     fun setMarkers(list: List<Marker>) { if (list != markers) { markers = list; drawMarkers() } }
 
     private fun drawMarkers() {
@@ -194,7 +234,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         source("markers")?.setGeoJson(FeatureCollection.fromFeatures((own + markers).map { m ->
             Feature.fromGeometry(m.at.point()).apply {
                 addStringProperty("icon", m.icon); addStringProperty("label", m.label); addStringProperty("id", m.id)
-                addStringProperty("anchor", if (m.icon == "pin") "bottom" else "center"); addBooleanProperty("fit", m.icon == "fuel" || m.icon == "cheap")
+                addStringProperty("anchor", if (m.icon == "pin") "bottom" else "center")
             }
         }))
     }
@@ -272,3 +312,6 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     fun pan(dx: Float, dy: Float) { follow(false); map?.scrollBy(-dx, -dy) }
     fun zoomBy(factor: Double, x: Float, y: Float) { follow(false); map?.moveCamera(CameraUpdateFactory.zoomBy(kotlin.math.ln(factor) / kotlin.math.ln(2.0), android.graphics.Point(x.toInt(), y.toInt()))) }
 }
+
+/** La carte du téléphone, pour les essais. */
+internal object NovaMapDebug { var last: NovaMap? = null }

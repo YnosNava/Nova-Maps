@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Une carte pliée, une route, et l'étoile de Nova dans l'épingle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#22D3EE" android:pathData="M50,33 L69,75 Q70,78 67,77 L50,69 L33,77 Q30,78 31,75 Z" />
-    <path android:fillColor="#4ADE80" android:pathData="M71,30 Q72,38 80,39 Q72,40 71,48 Q70,40 62,39 Q70,38 71,30 Z" />
+    <path android:fillColor="#2A3856" android:pathData="M29.70,41.85 L45.00,36.45 L45.00,72.45 L29.70,77.85 Z" />
+    <path android:fillColor="#3C4E72" android:pathData="M45.00,36.45 L63.00,41.85 L63.00,77.85 L45.00,72.45 Z" />
+    <path android:fillColor="#2A3856" android:pathData="M63.00,41.85 L78.30,36.45 L78.30,72.45 L63.00,77.85 Z" />
+    <path android:strokeColor="#5B6E95" android:strokeWidth="1.44" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M30.78,54.81 L45.00,58.95 L63.00,67.05 L77.22,60.39 M50.76,39.51 L55.26,74.25" />
+    <path android:strokeColor="#22D3EE" android:strokeWidth="3.24" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M35.10,70.65 C38.70,61.65 44.10,67.05 48.60,62.55 S56.70,63.45 63.00,58.50" />
+    <path android:fillColor="#22D3EE" android:pathData="M63.00,58.05 C55.80,48.15 51.75,44.10 51.75,37.35 A11.25 11.25 0 0 1 74.25,37.35 C74.25,44.10 70.20,48.15 63.00,58.05 Z" />
+    <path android:fillColor="#090A10" android:pathData="M63.00,29.25 Q64.17,36.18 71.10,37.35 Q64.17,38.52 63.00,45.45 Q61.83,38.52 54.90,37.35 Q61.83,36.18 63.00,29.25 Z" />
 </vector>

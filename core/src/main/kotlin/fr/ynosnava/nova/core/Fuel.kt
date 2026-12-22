@@ -1,33 +1,61 @@
 package fr.ynosnava.nova.core
 
+import kotlinx.serialization.json.JsonArray
 import java.net.URLEncoder
+import java.time.LocalDate
 import java.util.Locale
 
-enum class Fuel(val label: String, val field: String) {
-    E10("SP95-E10", "e10_prix"), SP98("SP98", "sp98_prix"), SP95("SP95", "sp95_prix"),
-    GAZOLE("Gazole", "gazole_prix"), GPL("GPL", "gplc_prix"), E85("E85", "e85_prix"),
+enum class Fuel(val label: String, val field: String, val official: String) {
+    E10("SP95-E10", "e10", "E10"), SP98("SP98", "sp98", "SP98"), SP95("SP95", "sp95", "SP95"),
+    GAZOLE("Gazole", "gazole", "Gazole"), GPL("GPL", "gplc", "GPLc"), E85("E85", "e85", "E85"),
 }
 
-data class Station(val id: String, val address: String, val city: String, val at: LatLon, val prices: Map<Fuel, Double>) {
-    fun price(f: Fuel): String? = prices[f]?.let { String.format(Locale.FRANCE, "%.3f €", it) }
+data class Station(
+    val id: String, val address: String, val city: String, val at: LatLon,
+    val prices: Map<Fuel, Double>,
+    /** Le jour où chaque prix a été déclaré, AAAA-MM-JJ. */
+    val updated: Map<Fuel, String> = emptyMap(),
+    val out: Set<Fuel> = emptySet(),
+) {
+    fun price(f: Fuel): String? = prices[f]?.let { String.format(Locale.FRANCE, "%.3f", it) }
 }
+
+/** Ce que la carte montre d'une station : un seul carburant, le premier voulu qu'elle vend. */
+data class FuelPin(val station: Station, val fuel: Fuel, val price: Double, val label: String, val cheapest: Boolean)
 
 /** Prix à la pompe, publiés par l'État (data.economie.gouv.fr). */
 object Fuels {
-    private const val URL = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/records"
+    private const val URL = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/exports/json"
 
-    fun url(around: LatLon, radiusKm: Int, fuel: Fuel): String {
-        val where = String.format(Locale.US, "within_distance(geom, geom'POINT(%.5f %.5f)', %dkm) AND %s IS NOT NULL", around.lon, around.lat, radiusKm, fuel.field)
-        val select = "id,adresse,ville,geom," + Fuel.entries.joinToString(",") { it.field }
-        return "$URL?limit=100&select=${URLEncoder.encode(select, "UTF-8")}&where=${URLEncoder.encode(where, "UTF-8")}&order_by=${fuel.field}"
-    }
+    /** Toute la France d'un coup : on voit les prix de loin, sans rien redemander à chaque geste. */
+    val url: String = "$URL?select=" + URLEncoder.encode("id,adresse,ville,geom,carburants_rupture_temporaire," + Fuel.entries.joinToString(",") { "${it.field}_prix,${it.field}_maj" }, "UTF-8")
 
-    fun stations(body: String): List<Station> = parse(body).arr("results").mapNotNull { r ->
+    fun stations(body: String): List<Station> = (json.parseToJsonElement(body) as? JsonArray).orEmpty().mapNotNull { r ->
         val g = r.obj("geom") ?: return@mapNotNull null
+        val out = r.str("carburants_rupture_temporaire") ?: r.arr("carburants_rupture_temporaire").joinToString(";") { it.text ?: "" }
         Station(
             r.str("id") ?: "", r.str("adresse") ?: "", r.str("ville") ?: "",
             LatLon(g.num("lat") ?: return@mapNotNull null, g.num("lon") ?: return@mapNotNull null),
-            Fuel.entries.mapNotNull { f -> r.num(f.field)?.let { f to it } }.toMap(),
+            Fuel.entries.mapNotNull { f -> r.num("${f.field}_prix")?.let { f to it } }.toMap(),
+            Fuel.entries.mapNotNull { f -> r.str("${f.field}_maj")?.take(10)?.let { f to it } }.toMap(),
+            Fuel.entries.filter { it.official in out.split(';', ',').map(String::trim) }.toSet(),
         )
+    }
+
+    /** Le GPL d'abord : qui le coche avec l'essence roule en bicarburation et le préfère. */
+    private val order = listOf(Fuel.GPL, Fuel.E85, Fuel.E10, Fuel.SP95, Fuel.SP98, Fuel.GAZOLE)
+
+    /** Les stations de la zone [south]–[north], la moins chère de chaque carburant mise en avant. */
+    fun pins(stations: List<Station>, wanted: Set<Fuel>, south: LatLon, north: LatLon, today: LocalDate = LocalDate.now()): List<FuelPin> {
+        val fuels = order.filter { it in wanted }
+        val seen = stations.filter { it.at.lat in south.lat..north.lat && it.at.lon in south.lon..north.lon }
+            .mapNotNull { s -> fuels.firstOrNull { it in s.prices }?.let { s to it } }
+        // Un prix d'il y a plus d'un mois peut être oublié : il s'affiche, mais ne gagne jamais.
+        val fresh = today.minusDays(31).toString()
+        val best = seen.filter { (s, f) -> (s.updated[f] ?: "") >= fresh }.groupBy({ it.second }, { it.first.prices.getValue(it.second) }).mapValues { it.value.min() }
+        return seen.map { (s, f) ->
+            val p = s.prices.getValue(f)
+            FuelPin(s, f, p, s.price(f) ?: "", p == best[f] && (s.updated[f] ?: "") >= fresh)
+        }
     }
 }

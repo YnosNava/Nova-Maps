@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # Nova-Maps
 
 Navigation libre pour Android, sans service Google, sans compte, sans pisteur.
@@ -12,9 +14,11 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Guidage avec flèche, temps restant, distance, heure d'arrivée, vitesse, et annonces à l'avance.
 - Recalcul automatique si vous quittez l'itinéraire. Voix facultative, coupée par défaut.
 
+- Recherche sur la carte : résultats numérotés, et « Rechercher dans cette zone » quand vous la déplacez.
+
 **Voiture**
 - Limitation au-dessus de la vitesse, voies à suivre, panneaux de sortie avec leurs directions.
-- Péages, zones de danger, prix des carburants.
+- Péages, zones de danger, prix des carburants, plusieurs à la fois.
 - Éviter les péages, les autoroutes ou les ferries.
 
 **Transports**

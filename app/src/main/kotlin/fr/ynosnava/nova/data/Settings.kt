@@ -19,7 +19,7 @@ data class Prefs(
     val theme: Theme = Theme.NIGHT,
     val voice: Boolean = false,
     val showFuel: Boolean = true,
-    val fuel: Fuel = Fuel.GPL,
+    val fuels: Set<Fuel> = setOf(Fuel.GPL, Fuel.E10),
     val options: RouteOptions = RouteOptions(),
     val swaps: SwapRules = SwapRules(),
     /** Le mode ouvert d'abord quand on choisit une destination. */
@@ -55,7 +55,7 @@ object Settings {
             theme = pick(store.getString("theme", null), Theme.NIGHT),
             voice = flag("voice", false),
             showFuel = flag("showFuel", true),
-            fuel = pick(store.getString("fuel", null), Fuel.GPL),
+            fuels = store.getString("fuels", null)?.split(',')?.mapNotNull { n -> Fuel.entries.firstOrNull { it.name == n } }?.toSet() ?: setOf(Fuel.GPL, Fuel.E10),
             options = RouteOptions(flag("noToll", false), flag("noHighway", false), flag("noFerry", false), Pace(store.getFloat("bikePace", 18f).toDouble(), store.getFloat("walkPace", 5f).toDouble())),
             swaps = SwapRules(
                 SWAPPABLE.mapNotNull { k -> LegKind.entries.firstOrNull { it.name == store.getString("swap${k.name}", null) }?.let { k to it } }.toMap(),
@@ -78,7 +78,7 @@ object Settings {
         val p = change(flow.value)
         flow.value = p
         store.edit().apply {
-            putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putString("fuel", p.fuel.name)
+            putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())
             SWAPPABLE.forEach { k -> putString("swap${k.name}", p.swaps.swaps[k]?.name) }

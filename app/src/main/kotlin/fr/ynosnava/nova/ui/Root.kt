@@ -33,6 +33,8 @@ import fr.ynosnava.nova.map.Marker
 import fr.ynosnava.nova.map.NovaMap
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.nav.NavSession
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 @Composable
@@ -53,7 +55,11 @@ fun NovaRoot(vm: NovaViewModel) {
     DisposableEffect(map) {
         map.onFollowChange = { following = it }
         map.onLongPress = { if (NavSession.state.value == null) vm.pick(it) }
-        map.onMarker = { id -> vm.station = vm.stations.firstOrNull { it.id == id } }
+        map.onGesture = { if (vm.screen == Screen.RESULTS) vm.mapMoved = true }
+        map.onMarker = { id ->
+            if (id.startsWith("station:")) vm.station = vm.stations.firstOrNull { it.id == id.removePrefix("station:") }
+            else if (id.startsWith("place:")) vm.pointed = id.removePrefix("place:").toInt()
+        }
         map.onIdle = { at, z -> center = at; zoom = z }
         onDispose { map.destroy() }
     }
@@ -87,15 +93,23 @@ fun NovaRoot(vm: NovaViewModel) {
         fun px(v: Int) = with(density) { v.dp.roundToPx() }
         map.fit(points, px(40), px(130), px(40), if (vm.screen == Screen.JOURNEY) map.view.height / 2 + px(30) else map.view.height / 2)
     }
-    LaunchedEffect(center, zoom, prefs.showFuel, prefs.fuel, s == null) { center?.let { if (vm.screen == Screen.MAP || s?.route?.mode == TravelMode.CAR) vm.fuelAround(it, if (s != null && s.route.mode != TravelMode.CAR) 0.0 else zoom) } }
-    val fuelMarkers = remember(vm.stations, prefs.fuel, vm.screen, s?.route?.mode) {
-        val visible = if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
-        if (!visible) emptyList() else {
-            val cheap = vm.stations.mapNotNull { it.prices[prefs.fuel] }.minOrNull()
-            vm.stations.map { Marker(it.at, if (it.prices[prefs.fuel] == cheap) "cheap" else "fuel", it.price(prefs.fuel)?.removeSuffix(" €") ?: "", it.id) }
-        }
+    LaunchedEffect(prefs.showFuel) { while (true) { vm.loadStations(); kotlinx.coroutines.delay(600_000) } }
+    val fuelOn = prefs.showFuel && zoom >= 6 && if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
+    LaunchedEffect(vm.stations, prefs.fuels, fuelOn, center, zoom) {
+        val a = if (fuelOn) map.area() else null
+        map.setFuel(if (a == null) emptyList() else withContext(Dispatchers.Default) { Fuels.pins(vm.stations, prefs.fuels, a.first, a.second) })
     }
-    LaunchedEffect(fuelMarkers) { map.setMarkers(fuelMarkers) }
+    val onResults = s == null && vm.screen == Screen.RESULTS
+    val places = if (onResults) vm.found.value.orEmpty() else emptyList()
+    LaunchedEffect(places, vm.pointed) {
+        map.setMarkers(places.mapIndexed { i, p -> Marker(p.at, if (i == vm.pointed) "place-on" else "place", "${i + 1}", "place:$i") }.sortedBy { it.icon == "place-on" })
+    }
+    LaunchedEffect(vm.toFit) {
+        val l = vm.toFit?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
+        fun px(v: Int) = with(density) { v.dp.roundToPx() }
+        val near = l.take(12).map { it.at } + listOfNotNull(fix?.at?.takeIf { f -> distance(f, l.first().at) < 60_000 })
+        if (near.size > 1) map.fit(near, px(50), px(150), px(50), (map.view.height * .42f).toInt() + px(40)) else map.center(near.first())
+    }
 
     // L'écran reste allumé pendant le guidage.
     DisposableEffect(s != null) {
@@ -116,6 +130,7 @@ fun NovaRoot(vm: NovaViewModel) {
             })
             vm.screen == Screen.PLAN -> PlanScreen(vm, prefs)
             vm.screen == Screen.JOURNEY -> JourneyScreen(vm)
+            vm.screen == Screen.RESULTS -> ResultsScreen(vm) { map.area(with(density) { 130.dp.toPx() }, map.view.height * .58f)?.let(vm::searchHere) }
             vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, onRecenter = { map.follow(true) })
         }
         if (s == null) when (vm.screen) {
@@ -126,7 +141,7 @@ fun NovaRoot(vm: NovaViewModel) {
             Screen.SETTINGS -> SettingsScreen(vm, prefs)
             else -> Unit
         }
-        vm.station?.let { StationCard(it, prefs.fuel, Modifier.align(Alignment.BottomCenter), onGo = { vm.station = null; if (s != null) NavSession.stop(); vm.pickStation(it) }, onClose = { vm.station = null }) }
+        vm.station?.let { StationCard(it, prefs.fuels, Modifier.align(Alignment.BottomCenter), onGo = { vm.station = null; if (s != null) NavSession.stop(); vm.pickStation(it) }, onClose = { vm.station = null }) }
     }
 }
 
@@ -151,7 +166,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Body("© OpenStreetMap · OpenFreeMap", color = Nova.Muted, size = 10.sp)
+            Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap", color = Nova.Muted, size = 10.sp) }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!following) Action("Recentrer", onClick = onRecenter)
@@ -184,11 +199,25 @@ fun SpeedBadge(speed: Double, limit: Int) {
 }
 
 @Composable
-private fun StationCard(s: Station, fuel: Fuel, modifier: Modifier, onGo: () -> Unit, onClose: () -> Unit) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
+private fun StationCard(s: Station, wanted: Set<Fuel>, modifier: Modifier, onGo: () -> Unit, onClose: () -> Unit) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
     Body(s.address.ifBlank { "Station-service" }, size = 17.sp, weight = FontWeight.SemiBold)
     Body(s.city, color = Nova.Muted)
     Spacer(Modifier.height(10.dp))
-    for (f in Fuel.entries) s.price(f)?.let { p -> Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Body(f.label, Modifier.weight(1f), color = if (f == fuel) Nova.Signal else Nova.Ink); Mono(p, color = if (f == fuel) Nova.Signal else Nova.Ink) } }
+    for (f in Fuel.entries) {
+        val p = s.price(f)
+        if (p == null && f !in s.out) continue
+        val on = f in wanted
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Body(f.label, color = if (on) Nova.Signal else Nova.Ink)
+                s.updated[f]?.takeIf { p != null }?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }?.let { d ->
+                    val days = java.time.temporal.ChronoUnit.DAYS.between(d, java.time.LocalDate.now())
+                    Body(when { days <= 0 -> "Prix du jour"; days == 1L -> "Prix d'hier"; else -> "Prix d'il y a $days jours" }, color = if (days > 31) Nova.Warn else Nova.Muted, size = 12.sp)
+                }
+            }
+            if (p != null) Mono("$p €", color = if (on) Nova.Signal else Nova.Ink) else Body("En rupture", color = Nova.Offline, size = 14.sp)
+        }
+    }
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Action("Y aller", Modifier.weight(1f), filled = true, onClick = onGo); Action("Fermer", color = Nova.Muted, onClick = onClose) }
 }

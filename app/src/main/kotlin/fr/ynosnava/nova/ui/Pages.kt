@@ -69,6 +69,7 @@ fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Targ
         val saved = listOfNotNull(prefs.home, prefs.work).takeIf { vm.target == Target.TO || vm.target == Target.FROM }.orEmpty() + prefs.recents
         LazyColumn { items(saved) { PlaceRow(it, here) { vm.choose(it) } } }
     } else {
+        if (!vm.results.value.isNullOrEmpty()) { Action("Voir sur la carte", Modifier.fillMaxWidth()) { vm.showOnMap() }; Spacer(Modifier.height(6.dp)) }
         Status(vm.results, "Aucun lieu trouvé.") { list -> LazyColumn { items(list) { PlaceRow(it, here) { vm.choose(it) } } } }
     }
 }
@@ -236,8 +237,8 @@ private fun CarTab(prefs: Prefs) {
         Toggle("Éviter les péages", "", prefs.options.avoidTolls) { v -> Settings.update { it.copy(options = it.options.copy(avoidTolls = v)) } }
         Toggle("Éviter les autoroutes", "", prefs.options.avoidHighways) { v -> Settings.update { it.copy(options = it.options.copy(avoidHighways = v)) } }
         Toggle("Éviter les ferries", "", prefs.options.avoidFerries) { v -> Settings.update { it.copy(options = it.options.copy(avoidFerries = v)) } }
-        Toggle("Prix des carburants", "Affichés sur la carte. Le moins cher est en vert.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
-        if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, prefs.fuel == f) { Settings.update { it.copy(fuel = f) } } } }
+        Toggle("Prix des carburants", "Cochez-en plusieurs : chaque station montre le premier qu'elle vend, GPL en tête. Le moins cher à l'écran est en vert.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
+        if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } } }
 
         Section("Écran de la voiture")
         var always by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) }

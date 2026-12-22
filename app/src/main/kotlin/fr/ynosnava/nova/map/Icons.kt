@@ -85,6 +85,12 @@ object Icons {
         return Tag(draw(s, s) { val f = RectF(w, w, s - w, s - w); drawRoundRect(f, r, r, fill(back)); drawRoundRect(f, r, r, stroke(line, w)) }, r + w)
     }
 
+    /** Bulle de prix : ronde, pleine et claire, pour ne pas se confondre avec les étiquettes de routes. */
+    fun bubble(size: Int, color: Int): Bitmap = draw(size, size) {
+        val c = size / 2f
+        drawCircle(c, c, c * .97f, fill(VOID)); drawCircle(c, c, c * .9f, fill(color))
+    }
+
     fun stop(size: Int): Bitmap = draw(size, size) { val c = size / 2f; drawCircle(c, c, c * .9f, fill(VOID)); drawCircle(c, c, c * .62f, fill(Color.WHITE)) }
 
     private fun label(size: Float, color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = size; this.color = color; typeface = face }

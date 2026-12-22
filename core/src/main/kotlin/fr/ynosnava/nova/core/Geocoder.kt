@@ -10,6 +10,17 @@ object Geocoder {
 
     fun photonUrl(text: String, near: LatLon?) = "https://photon.komoot.io/api/?q=${q(text)}&lang=fr&limit=8${near(near)}"
     fun banUrl(text: String, near: LatLon?) = "https://data.geopf.fr/geocodage/search?q=${q(text)}&autocomplete=1&limit=5${near(near)}"
+    /** Recherche dans un cadre : tous les « Burger King » de l'écran, pas seulement les mieux classés. */
+    fun areaUrl(text: String, south: LatLon, north: LatLon) = "https://photon.komoot.io/api/?q=${q(text)}&lang=fr&limit=50" +
+        String.format(Locale.US, "&bbox=%.5f,%.5f,%.5f,%.5f&lat=%.4f&lon=%.4f", south.lon, south.lat, north.lon, north.lat, (south.lat + north.lat) / 2, (south.lon + north.lon) / 2)
+
+    /** Un même commerce est parfois dessiné deux fois, en point et en bâtiment. */
+    fun distinct(found: List<Place>): List<Place> {
+        val out = ArrayList<Place>()
+        for (p in found) if (out.none { distance(it.at, p.at) < 80 && it.name.equals(p.name, true) }) out += p
+        return out
+    }
+
     fun reverseUrl(p: LatLon) = String.format(Locale.US, "https://photon.komoot.io/reverse?lat=%.6f&lon=%.6f&lang=fr", p.lat, p.lon)
 
     fun parsePhoton(body: String): List<Place> = parse(body).arr("features").mapNotNull { f ->

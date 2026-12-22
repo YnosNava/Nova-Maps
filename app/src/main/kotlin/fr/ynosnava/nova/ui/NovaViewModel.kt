@@ -16,7 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 
-enum class Screen { MAP, SEARCH, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
+enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
 enum class Tab(val label: String) { GENERAL("Général"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
 enum class Target { FROM, TO, HOME, WORK }
 
@@ -66,10 +66,52 @@ class NovaViewModel : ViewModel() {
 
     fun choose(p: Place) {
         when (target) {
-            Target.HOME -> { Settings.update { it.copy(home = p.copy(name = "Maison", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) }; back() }
-            Target.WORK -> { Settings.update { it.copy(work = p.copy(name = "Travail", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) }; back() }
-            Target.FROM -> { from = p; back(); refresh() }
-            Target.TO -> { if (screen == Screen.SEARCH) back(); go(p) }
+            Target.HOME -> { closeSearch(); Settings.update { it.copy(home = p.copy(name = "Maison", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) } }
+            Target.WORK -> { closeSearch(); Settings.update { it.copy(work = p.copy(name = "Travail", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) } }
+            Target.FROM -> { from = p; closeSearch(); refresh() }
+            Target.TO -> { closeSearch(); go(p) }
+        }
+    }
+
+    private fun closeSearch() { while (screen == Screen.SEARCH || screen == Screen.RESULTS) if (!back()) { screen = Screen.MAP; break } }
+
+    // --- Résultats sur la carte ---
+    var found by mutableStateOf(Load<List<Place>>())
+        private set
+    var pointed by mutableStateOf<Int?>(null)
+    /** La carte a bougé depuis la dernière recherche. */
+    var mapMoved by mutableStateOf(false)
+    /** À cadrer : seulement à l'ouverture. Après « Rechercher ici », la carte ne bouge plus. */
+    var toFit by mutableStateOf<List<Place>?>(null)
+
+    fun showOnMap() {
+        searching?.cancel()
+        val text = query.trim()
+        val known = results.value.orEmpty()
+        found = Load(busy = true); pointed = null; mapMoved = false; toFit = null
+        open(Screen.RESULTS)
+        searching = viewModelScope.launch {
+            val here = LocationSource.fix.value?.at
+            // D'abord le voisinage ; à défaut, ce que la recherche simple avait trouvé.
+            var list = emptyList<Place>()
+            if (here != null) for (km in listOf(8.0, 30.0)) {
+                val r = 1000 * km
+                list = Repository.attempt { Repository.searchArea(text, offset(offset(here, r, 180.0), r, 270.0), offset(offset(here, r, 0.0), r, 90.0)) }.getOrDefault(emptyList())
+                if (list.size >= 3) break
+            }
+            if (list.isEmpty()) list = known
+            if (here != null) list = list.sortedBy { distance(it.at, here) }
+            found = Load(list); toFit = list
+        }
+    }
+
+    fun searchHere(area: Pair<LatLon, LatLon>) {
+        searching?.cancel()
+        mapMoved = false; pointed = null; found = Load(found.value, busy = true)
+        val middle = LatLon((area.first.lat + area.second.lat) / 2, (area.first.lon + area.second.lon) / 2)
+        searching = viewModelScope.launch {
+            Repository.attempt { Repository.searchArea(query.trim(), area.first, area.second) }
+                .onSuccess { l -> found = Load(l.sortedBy { distance(it.at, middle) }) }.onFailure { found = Load(error = Repository.explain(it)); mapMoved = true }
         }
     }
 
@@ -300,18 +342,11 @@ class NovaViewModel : ViewModel() {
     var stations by mutableStateOf<List<Station>>(emptyList())
         private set
     var station by mutableStateOf<Station?>(null)
-    private var fuelAt: LatLon? = null
-    private var fuelKind: Fuel? = null
-    private var fuelJob: Job? = null
+    var fuelNote by mutableStateOf("")
+        private set
 
-    fun fuelAround(center: LatLon, zoom: Double) {
-        val p = Settings.now
-        if (!p.showFuel || zoom < 10.5) { if (stations.isNotEmpty()) stations = emptyList(); fuelAt = null; return }
-        if (fuelKind == p.fuel && fuelAt?.let { distance(it, center) < 5000 } == true) return
-        fuelJob?.cancel()
-        fuelJob = viewModelScope.launch {
-            delay(400)
-            Repository.attempt { Repository.stations(center, 15, p.fuel) }.onSuccess { stations = it; fuelAt = center; fuelKind = p.fuel }
-        }
+    fun loadStations() {
+        if (!Settings.now.showFuel) return
+        viewModelScope.launch { Repository.attempt { Repository.stations() }.onSuccess { stations = it; fuelNote = "" }.onFailure { fuelNote = "Prix des carburants indisponibles." } }
     }
 }

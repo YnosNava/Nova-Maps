@@ -66,6 +66,9 @@ object Repository {
         Geocoder.merge(text, a.getOrDefault(emptyList()), b.getOrDefault(emptyList()))
     }
 
+    /** Tous les résultats d'un cadre de carte. */
+    suspend fun searchArea(text: String, south: LatLon, north: LatLon): List<Place> = Geocoder.distinct(Geocoder.parsePhoton(call(Geocoder.areaUrl(text, south, north))))
+
     suspend fun reverse(at: LatLon): Place {
         val p = attempt { Geocoder.parsePhoton(call(Geocoder.reverseUrl(at))).firstOrNull() }.getOrNull()
         return p?.copy(at = at) ?: Place("Point sur la carte", "%.5f, %.5f".format(java.util.Locale.US, at.lat, at.lon), at)
@@ -113,7 +116,26 @@ object Repository {
 
     // --- Carburants ---
 
-    suspend fun stations(around: LatLon, km: Int, fuel: Fuel): List<Station> = Fuels.stations(call(Fuels.url(around, km, fuel)))
+    @Volatile private var stationCache: List<Station>? = null
+    private val stationLock = Mutex()
+
+    /** Toutes les stations de France, rafraîchies toutes les trois heures. Sans réseau, les dernières connues. */
+    suspend fun stations(): List<Station> = stationLock.withLock {
+        val f = File(files, "stations.json")
+        val stale = System.currentTimeMillis() - f.lastModified() > TimeUnit.HOURS.toMillis(3)
+        stationCache?.takeIf { !stale }?.let { return@withLock it }
+        if (stale) {
+            val body = attempt { call(Fuels.url) }
+            val fresh = body.getOrNull()?.let { withContext(Dispatchers.Default) { runCatching { Fuels.stations(it) }.getOrNull() } }
+            if (fresh != null && fresh.size > 1000) {
+                withContext(Dispatchers.IO) { f.writeText(body.getOrThrow()) }
+                stationCache = fresh
+                return@withLock fresh
+            }
+            body.exceptionOrNull()?.let { if (!f.exists()) throw it }
+        }
+        stationCache ?: withContext(Dispatchers.Default) { if (f.exists()) Fuels.stations(f.readText()) else emptyList() }.also { stationCache = it }
+    }
 
     // --- Transports ---
 

@@ -28,7 +28,6 @@ import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Repository
 import fr.ynosnava.nova.data.Settings
 import fr.ynosnava.nova.map.Icons
-import fr.ynosnava.nova.map.Marker
 import fr.ynosnava.nova.map.NovaMap
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.nav.NavSession
@@ -48,7 +47,8 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     /** Les itinéraires proposés, tant qu'aucun n'est choisi. */
     private var preview: Pair<List<Route>, Int>? = null
     private var fuelAt: LatLon? = null
-    private var fuelMarkers: List<Marker> = emptyList()
+    private var fuelFor: Set<Fuel> = emptySet()
+    private var fuelPins: List<FuelPin> = emptyList()
 
     override fun onCreate(owner: LifecycleOwner) {
         this.owner = owner
@@ -128,16 +128,15 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     private fun fuel(fix: Fix?) {
         val prefs = Settings.now
         val mode = NavSession.state.value?.route?.mode ?: TravelMode.CAR
-        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setMarkers(emptyList()); return }
-        stage?.map?.setMarkers(fuelMarkers)
-        if (fuelAt?.let { distance(it, fix.at) < 6000 } == true) return
-        fuelAt = fix.at
+        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList()); return }
+        stage?.map?.setFuel(fuelPins)
+        if (fuelFor == prefs.fuels && fuelAt?.let { distance(it, fix.at) < 4000 } == true) return
+        fuelAt = fix.at; fuelFor = prefs.fuels
         owner?.lifecycleScope?.launch {
-            Repository.attempt { Repository.stations(fix.at, 12, prefs.fuel) }.onSuccess { list ->
-                val cheap = list.mapNotNull { it.prices[prefs.fuel] }.minOrNull()
-                fuelMarkers = list.map { Marker(it.at, if (it.prices[prefs.fuel] == cheap) "cheap" else "fuel", it.price(prefs.fuel)?.removeSuffix(" €") ?: "") }
-                stage?.map?.setMarkers(fuelMarkers)
-            }
+            Repository.attempt { Repository.stations() }.onSuccess { all ->
+                fuelPins = Fuels.pins(all, prefs.fuels, offset(offset(fix.at, 25_000.0, 180.0), 25_000.0, 270.0), offset(offset(fix.at, 25_000.0, 0.0), 25_000.0, 90.0))
+                stage?.map?.setFuel(fuelPins)
+            }.onFailure { fuelAt = null }
         }
     }
 

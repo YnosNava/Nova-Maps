@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Repository
 import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.map.NovaMapDebug
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.nav.NavSession
 import fr.ynosnava.nova.ui.Screen
@@ -44,10 +45,21 @@ class TourTest {
             scenario.onActivity { act = it }
             val vm = act.vm
             ui { LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())) }
-            Thread.sleep(20_000); shot("01-accueil")
+            Thread.sleep(20_000); until("stations") { vm.stations.size > 5000 }; Thread.sleep(3000); shot("01-accueil")
+            inst.uiAutomation.executeShellCommand("cmd uimode night yes").close()
+            for ((z, n) in listOf(13.0 to "a", 11.0 to "b", 9.0 to "c")) { ui { NovaMapDebug.last?.center(paris, z) }; Thread.sleep(7000); shot("01$n-carburant") }
 
             ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.type("gare de lyon paris") }
             until("recherche") { !vm.results.value.isNullOrEmpty() }; Thread.sleep(1500); shot("02-recherche")
+
+            // Burger King : sur la carte, puis ailleurs.
+            ui { vm.type("burger king") }; until("burger king") { !vm.results.value.isNullOrEmpty() && !vm.results.busy }
+            ui { vm.showOnMap() }; until("résultats sur la carte") { (vm.found.value?.size ?: 0) > 2 }
+            ui { vm.pointed = 1 }; Thread.sleep(6000); shot("02b-carte")
+            inst.uiAutomation.executeShellCommand("input swipe 900 700 200 700 400").close(); Thread.sleep(2500)
+            assertTrue("le bouton de zone", vm.mapMoved); shot("02c-zone")
+            ui { vm.searchHere(LatLon(45.70, 4.75) to LatLon(45.80, 4.95)) }; until("Lyon") { !vm.found.busy }
+            assertTrue(vm.found.value!!.isNotEmpty() && vm.found.value!!.all { it.at.lat in 45.69..45.81 })
 
             // Voiture, vers Dijon : autoroute, péages, voies.
             ui { vm.choose(Place("Dijon", "21000", LatLon(47.3220, 5.0415))) }
@@ -92,14 +104,33 @@ class TourTest {
             ui { vm.openTrip(vm.departures.value!!.first()) }
             until("arrêts de la ligne") { vm.trip.value != null }; Thread.sleep(1000); shot("13-ligne")
             ui { vm.home(); vm.open(Screen.TRAFFIC) }; Thread.sleep(1500); shot("14-trafic")
-            ui { vm.home(); vm.open(Screen.SETTINGS) }; Thread.sleep(1500); shot("15-reglages")
+            for (t in fr.ynosnava.nova.ui.Tab.entries) { ui { vm.home(); if (t.name == "TRANSIT") Settings.update { it.copy(swaps = SwapRules(mapOf(LegKind.BUS to LegKind.BIKE), 0, 30)) }; vm.settings(t) }; Thread.sleep(1500); shot("15-reglages-${t.name}") }
+            // Un trajet de banlieue où le bus est de rigueur : il doit devenir un vélo.
+            ui { vm.home(); vm.pickMode(TravelMode.TRANSIT); Settings.update { it.copy(mode = TravelMode.TRANSIT) }; vm.go(Place("Rungis", "94150", LatLon(48.7480, 2.3520))) }
+            until("trajets", 90) { !vm.journeys.value.isNullOrEmpty() && !vm.journeys.busy }
+            val auto = vm.journeys.value!!
+            android.util.Log.i("Nova", "auto : " + auto.joinToString(" | ") { x -> x.legs.joinToString(">") { it.kind.name + it.line } + " avant=" + x.before?.legs?.joinToString(">") { it.kind.name + it.line } })
+            assertTrue("aucun remplacement", auto.any { it.before != null })
+            Thread.sleep(4000); shot("16-auto")
+            ui { vm.openJourney(auto.first { it.before != null }) }; Thread.sleep(3000); shot("17-auto-detail")
+            ui { vm.restore() }; assertTrue(vm.journey!!.legs.any { it.kind == LegKind.BUS })
+            Settings.update { it.copy(swaps = SwapRules()) }
         }
+    }
+
+    @Test fun relaisMuet() = runBlocking {
+        Settings.update { it.copy(relay = "https://github.com/YnosNava/Nova-Maps", relayPass = "x") }
+        val r = Repository.testRelay()
+        assertTrue(r, r.contains("page web"))
+        val j = Repository.journeys(LatLon(48.8020, 2.3290), LatLon(48.8583, 2.2945), Instant.now(), false, false)
+        Settings.update { it.copy(relay = "", relayPass = "") }
+        assertTrue("Transitous prend la relève", j.isNotEmpty())
     }
 
     @Test fun national() = runBlocking {
         val j = Repository.journeys(LatLon(48.8443, 2.3744), LatLon(45.7606, 4.8596), Instant.now(), arriveBy = false, bike = false)
         assertTrue(j.any { x -> x.legs.any { it.kind == LegKind.TRAIN } })
-        assertTrue(Repository.stations(LatLon(48.80, 2.33), 15, Fuel.GPL).isNotEmpty())
+        assertTrue(Repository.stations().size > 5000)
         val sans = Repository.routes(LatLon(48.8, 2.33), LatLon(47.322, 5.0415), TravelMode.CAR, RouteOptions(avoidTolls = true)).first()
         assertTrue(sans.tolls.isEmpty())
     }

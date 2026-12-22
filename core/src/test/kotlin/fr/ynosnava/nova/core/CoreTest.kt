@@ -115,8 +115,20 @@ class CoreTest {
     }
 
     @Test fun `carburants et adresses`() {
-        val s = Fuels.stations("""{"results":[{"id":94250001,"adresse":"67 Avenue Raspail","ville":"Gentilly","geom":{"lon":2.348,"lat":48.814},"gazole_prix":2.116,"gplc_prix":null,"e10_prix":1.924}]}""").single()
-        assertEquals("1,924 €", s.price(Fuel.E10)); assertNull(s.price(Fuel.GPL)); assertEquals("94250001", s.id)
+        fun st(id: Int, lat: Double, more: String) = """{"id":$id,"adresse":"67 Avenue Raspail","ville":"Gentilly","geom":{"lon":2.348,"lat":$lat},$more}"""
+        val all = Fuels.stations("[" + listOf(
+            st(1, 48.81, """"gplc_prix":0.999,"gplc_maj":"2026-12-22T07:32:00+00:00","e10_prix":1.924,"e10_maj":"2026-12-22T07:32:00+00:00""""),
+            st(2, 48.82, """"gplc_prix":0.899,"gplc_maj":"2026-08-31T07:32:00+00:00""""),
+            st(3, 48.83, """"gplc_prix":null,"carburants_rupture_temporaire":"E85;GPLc","e10_prix":1.8,"e10_maj":"2026-12-21T07:32:00+00:00""""),
+            st(4, 48.84, """"gazole_prix":2.1"""), st(5, 45.0, """"gplc_prix":0.5,"gplc_maj":"2026-12-22T07:32:00+00:00""""),
+        ).joinToString(",") + "]")
+        assertEquals("1,924", all[0].price(Fuel.E10)); assertNull(all[3].price(Fuel.GPL)); assertEquals(setOf(Fuel.E85, Fuel.GPL), all[2].out)
+        val pins = Fuels.pins(all, setOf(Fuel.E10, Fuel.GPL), LatLon(48.0, 2.0), LatLon(49.0, 3.0), java.time.LocalDate.of(2026, 12, 22))
+        assertEquals(listOf("1" to Fuel.GPL, "2" to Fuel.GPL, "3" to Fuel.E10), pins.map { it.station.id to it.fuel })
+        // Le prix d'août est plus bas, mais trop vieux pour être sacré.
+        assertEquals(listOf(true, false, true), pins.map { it.cheapest })
+        val bk = Place("Burger King", "", LatLon(48.8, 2.3))
+        assertEquals(2, Geocoder.distinct(listOf(bk, bk.copy(at = LatLon(48.8003, 2.3)), bk.copy(at = LatLon(48.803, 2.3)))).size)
         val ban = Geocoder.parseBan("""{"features":[{"geometry":{"coordinates":[2.35995,48.855602]},"properties":{"score":0.97,"name":"12 Rue de Rivoli","postcode":"75004","city":"Paris"}}]}""")
         val ph = Geocoder.parsePhoton("""{"features":[{"geometry":{"coordinates":[2.37,48.84]},"properties":{"name":"Gare de Lyon","street":"Place Louis Armand","postcode":"75012","city":"Paris","countrycode":"FR","country":"France"}}]}""")
         assertEquals("Place Louis Armand, 75012 Paris", ph[0].detail)
