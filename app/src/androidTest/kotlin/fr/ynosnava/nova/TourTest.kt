@@ -118,7 +118,7 @@ class TourTest {
             ui { vm.openTrip(vm.departures.value!!.first()) }
             until("arrêts de la ligne") { vm.trip.value != null }; Thread.sleep(1000); shot("13-ligne")
             ui { vm.home(); vm.open(Screen.TRAFFIC) }; Thread.sleep(1500); shot("14-trafic")
-            for (t in fr.ynosnava.nova.ui.Tab.entries) { ui { vm.home(); if (t.name == "TRANSIT") Settings.update { it.copy(swaps = SwapRules(mapOf(LegKind.BUS to LegKind.BIKE), 0, 30)) }; vm.settings(t) }; Thread.sleep(1500); shot("15-reglages-${t.name}") }
+            for (t in fr.ynosnava.nova.ui.Tab.entries) { ui { vm.home(); if (t.name == "TRANSIT") Settings.update { it.copy(swaps = SwapRules(mapOf(LegKind.BUS to LegKind.BIKE), 0, 60)) }; vm.settings(t) }; Thread.sleep(1500); shot("15-reglages-${t.name}") }
             // Un trajet de banlieue où le bus est de rigueur : il doit devenir un vélo.
             ui { vm.home(); vm.pickMode(TravelMode.TRANSIT); Settings.update { it.copy(mode = TravelMode.TRANSIT) }; vm.go(Place("Rungis", "94150", LatLon(48.7480, 2.3520))) }
             until("trajets", 90) { !vm.journeys.value.isNullOrEmpty() && !vm.journeys.busy }

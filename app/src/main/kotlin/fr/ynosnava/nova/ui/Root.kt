@@ -171,7 +171,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); if (prefs.showRails && vm.railNote.isNotBlank()) Body(vm.railNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap" + if (prefs.satellite) " · IGN" else "", color = Nova.Muted, size = 10.sp) }
+            Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); if (prefs.showRails && vm.railNote.isNotBlank()) Body(vm.railNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap" + if (prefs.satellite) " · IGN" else "", if (prefs.satellite) Modifier.clip(RoundedCornerShape(6.dp)).background(Nova.Void.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp) else Modifier, color = if (prefs.satellite) Nova.Ink else Nova.Muted, size = 10.sp) }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Action("Calques") { vm.layers = true }
