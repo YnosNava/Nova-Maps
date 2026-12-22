@@ -69,6 +69,8 @@ data class Route(
     val hasTollRoad: Boolean,
     val hasMotorway: Boolean,
     val hasFerry: Boolean,
+    /** Où se trouvent les étapes, le long du tracé. */
+    val stops: List<Double> = emptyList(),
 ) {
     val length: Double get() = path.length
     val via: String
@@ -77,5 +79,11 @@ data class Route(
                 .mapValues { (_, s) -> s.sumOf { it.length } }.entries.sortedByDescending { it.value }
             return by.take(2).filterIndexed { i, e -> i == 0 || e.value > length * .12 }.joinToString(" et ") { it.key }
         }
+    /** Le nom des étapes à la place de leur rue, sur le bandeau. */
+    fun named(names: List<String>): Route {
+        var n = 0
+        return if (stops.isEmpty()) this else copy(steps = steps.mapIndexed { i, s -> if (s.turn == Turn.ARRIVE && i < steps.lastIndex) s.copy(road = names.getOrNull(n++) ?: s.road, ref = "", sign = null) else s })
+    }
+
     fun limitAt(along: Double): Int = limits.getOrElse(path.segmentAt(along)) { 0 }
 }

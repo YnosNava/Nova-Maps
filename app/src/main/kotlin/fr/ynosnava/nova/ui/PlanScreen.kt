@@ -35,16 +35,26 @@ fun Instant.hm(): String = atZone(ZONE).format(HM)
 fun PlanScreen(vm: NovaViewModel, prefs: Prefs) {
     var picking by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
-        Row(Modifier.fillMaxWidth().panel().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Endpoint("De", vm.from?.name ?: "Ma position") { vm.searchFor(Target.FROM) }
-                Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(Nova.Line))
-                Endpoint("À", vm.to?.name ?: "") { vm.searchFor(Target.TO) }
+        Column(Modifier.fillMaxWidth().panel().padding(6.dp)) {
+            val points = vm.points()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    StageList(
+                        points.mapIndexed { i, p -> Stage(when (i) { 0 -> "De"; points.lastIndex -> "À"; else -> "$i" }, p?.name ?: "Ma position", i > 0 && points.size > 2) },
+                        // Une étape se retire ou se déplace ; seuls les deux bouts se rechoisissent.
+                        onTap = { i -> if (i == 0) vm.searchFor(Target.FROM) else if (i == points.lastIndex) vm.searchFor(Target.TO) },
+                        onMove = vm::movePoint, onRemove = vm::removePoint,
+                    )
+                }
+                if (points.size == 2) Action("Inverser", color = Nova.Muted) { vm.swap() }
             }
-            Action("Inverser", color = Nova.Muted) { vm.swap() }
+            if (vm.mode != TravelMode.TRANSIT && vm.stops.size < Stops.MAX) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp).height(1.dp).background(Nova.Line))
+                AddStage { vm.searchFor(Target.STOP) }
+            }
         }
         Spacer(Modifier.weight(1f))
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.56f).panel(Nova.LineStrong).padding(12.dp)) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(if (vm.stops.isEmpty()) .52f else .46f).panel(Nova.LineStrong).padding(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (m in TravelMode.entries) ModeTab(m, m == vm.mode, vm.durations[m], Modifier.weight(1f)) { vm.pickMode(m) }
             }
@@ -74,11 +84,6 @@ fun PlanScreen(vm: NovaViewModel, prefs: Prefs) {
         }
     }
     if (picking) TimeDialog(vm) { picking = false }
-}
-
-@Composable
-private fun Endpoint(tag: String, text: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Mono(tag, Modifier.width(34.dp), color = Nova.Signal, size = 14.sp); Body(text, size = 16.sp, weight = FontWeight.Medium, lines = 1)
 }
 
 @Composable

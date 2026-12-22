@@ -90,6 +90,27 @@ class TourTest {
             until("itinéraire voiture") { !vm.routes.value.isNullOrEmpty() }
             until("durées", 90) { vm.durations.containsKey(TravelMode.TRANSIT) }
             Thread.sleep(6000); shot("03-voiture")
+            // Des étapes : chacune se glisse au mieux, puis l'ordre se change.
+            ui { vm.pickMode(TravelMode.CAR); vm.addStop(Place("Auxerre", "", LatLon(47.7982, 3.5738))); vm.addStop(Place("Fontainebleau", "", LatLon(48.4047, 2.7016))) }
+            until("étapes") { vm.routes.value?.firstOrNull()?.stops?.size == 2 }; Thread.sleep(6000); shot("03b-etapes")
+            assertTrue("${vm.stops}", vm.stops.map { it.name } == listOf("Fontainebleau", "Auxerre"))
+            val short = vm.routes.value!!.first().length
+            // Le doigt tient la poignée d'Auxerre et la remonte d'un rang.
+            val d = act.resources.displayMetrics.density
+            val grip = inst.uiAutomation.rootInActiveWindow.let { root -> fun find(n: android.view.accessibility.AccessibilityNodeInfo?): android.graphics.Rect? { if (n == null) return null; if (n.contentDescription?.toString() == "Déplacer Auxerre") return android.graphics.Rect().also(n::getBoundsInScreen); for (i in 0 until n.childCount) find(n.getChild(i))?.let { return it }; return null }; find(root) }!!
+            inst.uiAutomation.executeShellCommand("input swipe ${grip.centerX()} ${grip.centerY()} ${grip.centerX()} ${grip.centerY() - (50 * d).toInt()} 4000").close(); Thread.sleep(3500); shot("03c-glisse")
+            until("ordre changé") { vm.stops.map { it.name } == listOf("Auxerre", "Fontainebleau") && !vm.routes.value.isNullOrEmpty() }
+            assertTrue("le détour rallonge", vm.routes.value!!.first().length > short); Thread.sleep(4000); shot("03d-ordre")
+            ui { vm.start() }; until("départ") { NavSession.state.value?.stops?.size == 2 }
+            val e = NavSession.state.value!!.route
+            drive(e, 0.0, 60.0, 8.0); Thread.sleep(3000); shot("03e-guidage-etapes")
+            ui { vm.stages = true }; Thread.sleep(1200); shot("03f-panneau")
+            ui { NavSession.revise(listOf(Place("Fontainebleau", "", LatLon(48.4047, 2.7016)), NavSession.state.value!!.destination)) }
+            until("étape retirée", 40) { NavSession.state.value?.let { it.stops.size == 1 && !it.rerouting && it.route !== e } == true }
+            val f = NavSession.state.value!!.route; val mark = f.stops.single()
+            drive(f, mark - 300, mark - 200, 14.0); Thread.sleep(2500); ui { vm.stages = false }; Thread.sleep(1000); shot("03g-approche-etape")
+            drive(f, mark - 100, mark + 60, 10.0); assertTrue("étape atteinte", NavSession.state.value!!.stops.isEmpty() && !NavSession.state.value!!.guidance!!.arrived)
+            ui { NavSession.stop(); LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())); vm.clearStops(); vm.refresh() }; until("itinéraire direct") { !vm.routes.value.isNullOrEmpty() }
             ui { vm.start() }
             until("zones de danger", 60) { NavSession.state.value?.hazards?.isNotEmpty() == true }
             val r = NavSession.state.value!!.route
@@ -122,8 +143,8 @@ class TourTest {
             ui { NavSession.stop(); vm.home() }
 
             ui { vm.around(paris) }
-            until("arrêts") { !vm.stops.value.isNullOrEmpty() }
-            ui { vm.openStop(vm.stops.value!!.maxBy { it.kinds.size }) }
+            until("arrêts") { !vm.nearby.value.isNullOrEmpty() }
+            ui { vm.openStop(vm.nearby.value!!.maxBy { it.kinds.size }) }
             until("horaires") { !vm.departures.value.isNullOrEmpty() }; Thread.sleep(1000); shot("12-horaires")
             ui { vm.openTrip(vm.departures.value!!.first()) }
             until("arrêts de la ligne") { vm.trip.value != null }; Thread.sleep(1000); shot("13-ligne")

@@ -24,6 +24,8 @@ data class NavState(
     val speed: Double = 0.0,
     val rerouting: Boolean = false,
     val problem: String? = null,
+    /** Les étapes qui restent à atteindre, dans l'ordre. */
+    val stops: List<Place> = emptyList(),
 )
 
 /** Rouler sans itinéraire : la limitation et les zones de danger, comme en trajet. */
@@ -51,20 +53,20 @@ object NavSession {
         scope.launch { LocationSource.fix.filterNotNull().collect(::onFix) }
     }
 
-    fun start(route: Route, destination: Place) {
+    fun start(route: Route, destination: Place, stops: List<Place> = emptyList()) {
         reroute?.cancel()
         retryAt = 0
         LocationSource.start("nav")
-        follow(route, destination, emptyList())
+        follow(route, destination, emptyList(), stops)
         Settings.remember(destination)
         // Android 14 refuse un service de position lancé depuis l'arrière-plan ; le guidage continue sans lui.
         runCatching { NavService.start(app) }.onFailure { Log.w("Nova", "Service de guidage refusé : ${it.message}") }
         LocationSource.fix.value?.let(::onFix)
     }
 
-    private fun follow(route: Route, destination: Place, hazards: List<Hazard>) {
+    private fun follow(route: Route, destination: Place, hazards: List<Hazard>, stops: List<Place>) {
         navigator = Navigator(route, hazards)
-        nav.value = NavState(route, destination, hazards, null, nav.value?.speed ?: 0.0)
+        nav.value = NavState(route, destination, hazards, null, nav.value?.speed ?: 0.0, stops = stops)
         scope.launch {
             val found = Repository.attempt { Repository.hazards(route) }.getOrNull().orEmpty()
             val s = nav.value
@@ -89,7 +91,11 @@ object NavSession {
         val s = nav.value
         if (n == null || s == null) { drive(fix); return }
         val g = n.update(fix)
-        nav.value = s.copy(guidance = g, speed = fix.speed)
+        // Une étape compte comme atteinte dès qu'on s'en approche : on se gare rarement à la porte même.
+        val next = s.stops.firstOrNull()
+        val mark = s.route.stops.getOrNull(s.route.stops.size - s.stops.size)
+        val reached = next != null && (mark != null && g.along >= mark - 15 || distance(fix.at, next.at) < if (s.route.mode == TravelMode.CAR) 60 else 25)
+        nav.value = s.copy(guidance = g, speed = fix.speed, stops = if (reached) s.stops.drop(1) else s.stops)
         if (g.announce != null && Settings.now.voice) (voice ?: Voice(app).also { voice = it }).say(g.announce!!)
         if (g.offRoute && reroute?.isActive != true && System.currentTimeMillis() > retryAt) recalculate(fix)
     }
@@ -98,10 +104,34 @@ object NavSession {
         val s = nav.value ?: return
         reroute = scope.launch {
             nav.value = nav.value?.copy(rerouting = true, problem = null)
-            Repository.attempt { Repository.routes(fix.at, s.destination.at, s.route.mode, Settings.now.options, fix.bearing).first() }
-                .onSuccess { if (nav.value != null) { follow(it, s.destination, emptyList()); LocationSource.fix.value?.let { f -> navigator?.let { n -> nav.value = nav.value?.copy(guidance = n.update(f)) } } } }
+            Repository.attempt { Repository.routes(fix.at, s.destination.at, s.route.mode, Settings.now.options, fix.bearing, via = s.stops).first() }
+                .onSuccess { if (nav.value != null) { follow(it, s.destination, emptyList(), s.stops); LocationSource.fix.value?.let { f -> navigator?.let { n -> nav.value = nav.value?.copy(guidance = n.update(f)) } } } }
                 .onFailure { e -> nav.value = nav.value?.copy(rerouting = false, problem = Repository.explain(e)); retryAt = System.currentTimeMillis() + 10_000 }
         }
+    }
+
+    /** Change les étapes ou l'arrivée en route. [points] : tout ce qui reste, l'arrivée en dernier. */
+    fun revise(points: List<Place>) {
+        val s = nav.value ?: return
+        val fix = LocationSource.fix.value ?: return
+        if (points.isEmpty() || points == s.stops + s.destination) return
+        reroute?.cancel()
+        reroute = scope.launch {
+            // En cas d'échec, l'ancien trajet reste valable.
+            nav.value = nav.value?.copy(rerouting = true, problem = null)
+            Repository.attempt { Repository.routes(fix.at, points.last().at, s.route.mode, Settings.now.options, fix.bearing, via = points.dropLast(1)).first() }
+                .onSuccess { if (nav.value != null) { follow(it, points.last(), emptyList(), points.dropLast(1)); LocationSource.fix.value?.let(::onFix) } }
+                .onFailure { e -> nav.value = nav.value?.copy(rerouting = false, problem = Repository.explain(e)); delay(4000); nav.value = nav.value?.copy(problem = null) }
+        }
+    }
+
+    /** Glisse une étape là où elle rallonge le moins le trajet. */
+    fun addStop(p: Place) {
+        val s = nav.value ?: return
+        val here = LocationSource.fix.value?.at ?: return
+        val rest = s.stops + s.destination
+        val i = Stops.bestIndex(listOf(here) + rest.map { it.at }, p.at) - 1
+        revise(rest.toMutableList().apply { add(i, p) })
     }
 
     /** Hors trajet, la limitation se demande au serveur, avec parcimonie : tous les 200 m ou à chaque virage. */

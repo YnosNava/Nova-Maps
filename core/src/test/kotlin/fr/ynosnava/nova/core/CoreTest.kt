@@ -48,6 +48,35 @@ class CoreTest {
         assertEquals(-20.0, Compass.turn(10.0, 350.0), .01); assertEquals(0.0, Compass.smooth(350.0, 10.0, .5), .01)
     }
 
+    @Test fun `un trajet a etapes se lit d'un seul tenant`() {
+        // Deux tronçons : 100 m au nord, puis 200 m. Les numéros de points repartent de zéro au second.
+        val pts = listOf(0.0, 50.0, 100.0, 200.0, 300.0).map { offset(origin, it, 0.0) }
+        fun step(type: String, i: Int, d: Double, name: String) = """{"mode":"driving","name":"$name","distance":$d,"duration":${d / 10},"maneuver":{"type":"$type","modifier":"right","instruction":"x"},"intersections":[{"geometry_index":$i}]}"""
+        fun leg(speeds: String, vararg s: String) = """{"annotation":{"maxspeed":[$speeds]},"steps":[${s.joinToString(",")}]}"""
+        val body = """{"routes":[{"duration":30,"geometry":"${encode(pts)}","legs":[
+            ${leg("""{"speed":30},{"speed":30}""", step("depart", 0, 50.0, "A"), step("turn", 1, 50.0, "B"), step("arrive", 2, 0.0, "B"))},
+            ${leg("""{"speed":50},{"speed":70}""", step("depart", 0, 100.0, "C"), step("turn", 1, 100.0, "D"), step("arrive", 2, 0.0, "D"))}]}]}"""
+        val r = Valhalla.parseRoutes(body, TravelMode.CAR).single().named(listOf("Boulangerie"))
+        assertEquals(100.0, r.stops.single(), 1.0)
+        assertEquals(listOf(0.0, 50.0, 100.0, 100.0, 200.0, 300.0), r.steps.map { Math.round(it.along / 10) * 10.0 })
+        assertEquals(listOf(30, 30, 50, 70), r.limits.toList())
+        assertEquals("Boulangerie", r.steps[2].headline); assertEquals("D", r.steps[5].headline)
+        val n = Navigator(r)
+        fun at(m: Double) = n.update(Fix(offset(origin, m, 0.0), 8.0, 0.0, 5.0, 0))
+        val a = at(70.0); assertEquals(Turn.ARRIVE, a.next!!.turn); assertFalse(a.arrived); assertEquals(230.0, a.remainingDistance, 3.0); assertEquals(23.0, a.remainingTime, 1.0)
+        assertEquals("Vous arrivez à votre étape.", a.announce)
+        val c = at(120.0); assertEquals("D", c.next!!.headline); assertEquals(50, c.limit); assertFalse(c.arrived); assertEquals(18.0, c.remainingTime, 1.0)
+        assertTrue(at(290.0).arrived)
+        val q = Valhalla.routeBody(origin, pts.last(), TravelMode.CAR, RouteOptions(), alternates = 2, via = listOf(pts[2]))
+        assertFalse("alternates" in q); assertEquals(3, Regex("\"lat\"").findAll(q).count())
+    }
+
+    @Test fun `ordre des etapes`() {
+        val l = listOf(0.0, 1000.0, 5000.0).map { offset(origin, it, 0.0) }
+        assertEquals(2, Stops.bestIndex(l, offset(origin, 3000.0, 0.0))); assertEquals(1, Stops.bestIndex(l, offset(origin, 500.0, 0.0)))
+        assertEquals(listOf("b", "c", "a"), Stops.move(listOf("a", "b", "c"), 0, 2)); assertEquals(listOf("c", "a", "b"), Stops.move(listOf("a", "b", "c"), 2, 0))
+    }
+
     @Test fun lignesFerrees() {
         fun f(mode: String, name: String, color: String, geo: String) = """{"type":"Feature","geometry":$geo,"properties":{"mode":"$mode","res_com":"$name","colourweb_hexa":$color}}"""
         val line = """{"type":"LineString","coordinates":[[2.30,48.80],[2.31,48.81],[2.32,48.82]]}"""

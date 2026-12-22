@@ -46,7 +46,7 @@ fun ResultsScreen(vm: NovaViewModel, onSearchHere: () -> Unit) {
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Body(p.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (p.detail.isNotBlank()) Body(p.detail, color = Nova.Muted, size = 13.sp, lines = if (on) 3 else 1) }
                                 if (here != null) Mono(formatDistance(distance(here, p.at)), color = Nova.Muted, size = 12.sp, bold = false)
                             }
-                            if (on) { Spacer(Modifier.height(10.dp)); Action(if (vm.target == Target.TO) "Y aller" else "Choisir", Modifier.fillMaxWidth(), filled = true) { vm.choose(p) } }
+                            if (on) { Spacer(Modifier.height(10.dp)); Action(if (vm.target == Target.TO) "Y aller" else if (vm.target == Target.STOP) "Ajouter cette étape" else "Choisir", Modifier.fillMaxWidth(), filled = true) { vm.choose(p) } }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
                     }

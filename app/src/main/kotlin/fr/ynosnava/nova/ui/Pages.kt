@@ -61,14 +61,14 @@ private fun Field(value: String, hint: String, modifier: Modifier = Modifier, se
 }
 
 @Composable
-fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Target.HOME -> "Votre maison"; Target.WORK -> "Votre travail"; Target.FROM -> "Départ"; Target.TO -> "Destination" }, { vm.back() }) {
+fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Target.HOME -> "Votre maison"; Target.WORK -> "Votre travail"; Target.FROM -> "Départ"; Target.TO -> "Destination"; Target.STOP -> "Étape" }, { vm.back() }) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Field(vm.query, "Adresse, lieu, gare…", Modifier.focusRequester(focus)) { vm.type(it) }
     Spacer(Modifier.height(10.dp))
     val here = LocationSource.fix.value?.at
     if (vm.query.trim().length < 2) {
-        val saved = listOfNotNull(prefs.home, prefs.work).takeIf { vm.target == Target.TO || vm.target == Target.FROM }.orEmpty() + prefs.recents
+        val saved = listOfNotNull(prefs.home, prefs.work).takeIf { vm.target in setOf(Target.TO, Target.FROM, Target.STOP) }.orEmpty() + prefs.recents
         LazyColumn { items(saved) { PlaceRow(it, here) { vm.choose(it) } } }
     } else {
         if (!vm.results.value.isNullOrEmpty()) { Action("Voir sur la carte", Modifier.fillMaxWidth()) { vm.showOnMap() }; Spacer(Modifier.height(6.dp)) }
@@ -92,7 +92,7 @@ fun AroundScreen(vm: NovaViewModel, center: LatLon?) = Page(vm.stop?.name ?: "Ho
         Field(vm.stopQuery, "Chercher un arrêt ou une gare…") { vm.typeStop(it) }
         Spacer(Modifier.height(10.dp))
         if (vm.stopQuery.isBlank()) Body("Autour de vous", color = Nova.Muted, size = 13.sp)
-        Status(vm.stops, "Aucun arrêt à proximité.") { list ->
+        Status(vm.nearby, "Aucun arrêt à proximité.") { list ->
             LazyColumn { items(list) { s ->
                 Column(Modifier.fillMaxWidth().clickable { vm.openStop(s) }) {
                     Row(Modifier.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {

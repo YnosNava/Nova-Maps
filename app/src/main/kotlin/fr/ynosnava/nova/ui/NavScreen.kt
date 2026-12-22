@@ -29,7 +29,7 @@ import java.time.format.DateTimeFormatter
 val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit) {
+fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit, onStages: () -> Unit) {
     val g = s.guidance
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
         Banner(s)
@@ -43,12 +43,22 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Étapes", color = Nova.Ink, onClick = onStages)
                 if (!following) Action("Recentrer", filled = true, onClick = onRecenter) else Action("Vue d'ensemble", color = Nova.Ink, onClick = onOverview)
             }
             Spacer(Modifier.weight(1f))
             SpeedBadge(s.speed, limit)
         }
         Spacer(Modifier.height(10.dp))
+        s.stops.firstOrNull()?.let { next ->
+            val to = s.route.stops.getOrNull(s.route.stops.size - s.stops.size)?.minus(g?.along ?: 0.0)
+            Row(Modifier.fillMaxWidth().panel().clickable(onClick = onStages).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                Body(if (s.stops.size > 1) "Étape, puis ${s.stops.size - 1} autre${if (s.stops.size > 2) "s" else ""}" else "Étape", color = Nova.Muted, size = 13.sp)
+                Spacer(Modifier.width(10.dp)); Body(next.name, Modifier.weight(1f), weight = FontWeight.SemiBold, lines = 1)
+                if (to != null) { Spacer(Modifier.width(10.dp)); Mono(formatDistance(to.coerceAtLeast(0.0)), size = 14.sp, color = Nova.Signal) }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         BottomBar(s, prefs)
     }
 }
@@ -127,4 +137,16 @@ private fun BottomBar(s: NavState, prefs: Prefs) {
         Spacer(Modifier.width(8.dp))
         Action(if (g?.arrived == true) "Terminer" else "Arrêter", color = Nova.Offline) { NavSession.stop() }
     }
+}
+
+/** Les étapes qui restent, à réordonner, retirer ou compléter sans arrêter le guidage. */
+@Composable
+fun StagesCard(s: NavState, modifier: Modifier, onAdd: () -> Unit, onClose: () -> Unit) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(12.dp)) {
+    val points = s.stops + s.destination
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Mono("Étapes", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted, onClick = onClose) }
+    Spacer(Modifier.height(8.dp))
+    StageList(points.mapIndexed { i, p -> Stage(if (i == points.lastIndex) "À" else "${i + 1}", p.name, points.size > 1) }, null,
+        onMove = { a, b -> NavSession.revise(Stops.move(points, a, b)) }, onRemove = { i -> NavSession.revise(points.filterIndexed { k, _ -> k != i }) })
+    if (s.stops.size < Stops.MAX) AddStage(onClick = onAdd)
+    if (s.rerouting) Body("Nouvel itinéraire…", Modifier.padding(start = 10.dp, top = 4.dp), color = Nova.Muted, size = 13.sp)
 }

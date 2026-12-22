@@ -18,7 +18,7 @@ import java.time.Instant
 
 enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
 enum class Tab(val label: String) { GENERAL("Général"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
-enum class Target { FROM, TO, HOME, WORK }
+enum class Target { FROM, TO, STOP, HOME, WORK }
 
 class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)
 
@@ -70,6 +70,7 @@ class NovaViewModel : ViewModel() {
             Target.WORK -> { closeSearch(); Settings.update { it.copy(work = p.copy(name = "Travail", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) } }
             Target.FROM -> { from = p; closeSearch(); refresh() }
             Target.TO -> { closeSearch(); go(p) }
+            Target.STOP -> { closeSearch(); if (NavSession.state.value != null) NavSession.addStop(p) else addStop(p) }
         }
     }
 
@@ -121,6 +122,11 @@ class NovaViewModel : ViewModel() {
         private set
     var to by mutableStateOf<Place?>(null)
         private set
+    /** Les étapes, entre le départ et l'arrivée. */
+    var stops by mutableStateOf<List<Place>>(emptyList())
+        private set
+    /** Le panneau des étapes, pendant le guidage. */
+    var stages by mutableStateOf(false)
     var mode by mutableStateOf(TravelMode.CAR)
         private set
     var routes by mutableStateOf(Load<List<Route>>())
@@ -157,14 +163,40 @@ class NovaViewModel : ViewModel() {
     fun options(change: (RouteOptions) -> RouteOptions) { Settings.update { it.copy(options = change(it.options)) }; cache.remove(TravelMode.CAR); durations.remove(TravelMode.CAR); plan() }
     fun schedule(at: Instant?, arrive: Boolean) { time = at; arriveBy = arrive; journeys = Load(); plan() }
     fun bike(on: Boolean) { withBike = on; journeys = Load(); plan() }
-    fun swap() { val a = from; val b = to; if (b != null) { from = b; to = a ?: LocationSource.fix.value?.let { Place("Ma position", "", it.at) } ?: return; refresh() } }
+    fun swap() = arrange(points().reversed())
+
+    /** Tout le trajet dans l'ordre ; null : la position actuelle. */
+    fun points(): List<Place?> = listOf(from) + stops + to
+    fun movePoint(a: Int, b: Int) = arrange(Stops.move(points(), a, b))
+    fun removePoint(i: Int) { if (points().size > 2) arrange(points().filterIndexed { k, _ -> k != i }) }
+    fun clearStops() { stops = emptyList() }
+
+    /** Glisse une étape là où elle rallonge le moins le trajet ; à vous de la déplacer ensuite. */
+    fun addStop(p: Place) {
+        val end = to ?: return go(p)
+        if (stops.size >= Stops.MAX) return
+        val here = from?.at ?: LocationSource.fix.value?.at
+        val i = if (here == null) stops.size + 1 else Stops.bestIndex(listOf(here) + stops.map { it.at } + end.at, p.at)
+        arrange(points().toMutableList().apply { add(i, p) })
+        Settings.remember(p)
+    }
+
+    private fun arrange(list: List<Place?>) {
+        // « Ma position » ne suit le GPS qu'au départ ; ailleurs, elle se fige.
+        val here = LocationSource.fix.value?.let { Place(HERE, "", it.at) }
+        val fixed = list.mapIndexed { i, p -> if (i > 0) p ?: here ?: return else p?.takeIf { it.name != HERE } }
+        from = fixed.first(); to = fixed.last(); stops = fixed.subList(1, fixed.size - 1).filterNotNull()
+        refresh()
+    }
+    private val HERE = "Ma position"
 
     fun refresh() { plannedFrom = null; cache.clear(); durations.clear(); journeys = Load(); routes = Load(); plan() }
 
-    private fun clearPlan() { planning?.cancel(); routes = Load(); journeys = Load(); cache.clear(); durations.clear(); from = null; to = null; time = null; journey = null; original = null }
+    private fun clearPlan() { planning?.cancel(); routes = Load(); journeys = Load(); cache.clear(); durations.clear(); from = null; to = null; stops = emptyList(); time = null; journey = null; original = null }
 
     private fun plan() {
         val end = to?.at ?: return
+        val via = stops
         planning?.cancel()
         planning = viewModelScope.launch {
             routes = Load(cache[mode], busy = true)
@@ -174,23 +206,25 @@ class NovaViewModel : ViewModel() {
             while (start == null && tries++ < 20) { delay(500); start = LocationSource.fix.value?.at }
             if (start == null) { val e = "Position inconnue. Activez le GPS ou choisissez un départ."; routes = Load(error = e); journeys = Load(error = e); return@launch }
             plannedFrom = start
-            if (mode == TravelMode.TRANSIT) loadJourneys(start, end) else loadRoutes(start, end, mode)
+            if (mode == TravelMode.TRANSIT && via.isNotEmpty()) { journeys = Load(error = "Les transports ne prennent pas d'étapes. Retirez-les, ou choisissez un autre mode."); routes = Load() }
+            else if (mode == TravelMode.TRANSIT) loadJourneys(start, end) else loadRoutes(start, end, mode, via)
+            val crow = Stops.crow(listOf(start) + via.map { it.at } + end)
             for (m in listOf(TravelMode.CAR, TravelMode.TRANSIT, TravelMode.BIKE, TravelMode.WALK)) {
                 if (m == mode || m in durations) continue
-                if (m == TravelMode.TRANSIT) { if (journeys.value == null) loadJourneys(start, end) }
+                if (m == TravelMode.TRANSIT) { if (journeys.value == null && via.isEmpty()) loadJourneys(start, end) }
                 // Personne ne marche 80 km ; inutile de solliciter le serveur.
-                else if (distance(start, end) < (when (m) { TravelMode.WALK -> 40_000; TravelMode.BIKE -> 150_000; else -> 3_000_000 })) {
-                    Repository.attempt { Repository.routes(start, end, m, Settings.now.options, alternates = if (m == TravelMode.CAR) 2 else 0) }.onSuccess { cache[m] = it; durations[m] = it.first().duration }
+                else if (crow < (when (m) { TravelMode.WALK -> 40_000; TravelMode.BIKE -> 150_000; else -> 3_000_000 })) {
+                    Repository.attempt { Repository.routes(start, end, m, Settings.now.options, alternates = if (m == TravelMode.CAR) 2 else 0, via = via) }.onSuccess { cache[m] = it; durations[m] = it.first().duration }
                 }
             }
         }
     }
 
-    private suspend fun loadRoutes(a: LatLon, b: LatLon, m: TravelMode) {
+    private suspend fun loadRoutes(a: LatLon, b: LatLon, m: TravelMode, via: List<Place>) {
         cache[m]?.let { selected = 0; routes = Load(it); durations[m] = it.first().duration; return }
         selected = 0
         routes = Load(busy = true)
-        Repository.attempt { Repository.routes(a, b, m, Settings.now.options, alternates = 2) }
+        Repository.attempt { Repository.routes(a, b, m, Settings.now.options, alternates = 2, via = via) }
             .onSuccess { cache[m] = it; durations[m] = it.first().duration; routes = Load(it) }.onFailure { routes = Load(error = Repository.explain(it)) }
     }
 
@@ -217,7 +251,7 @@ class NovaViewModel : ViewModel() {
     fun start() {
         val r = routes.value?.getOrNull(selected) ?: return
         val d = to ?: return
-        NavSession.start(r, d)
+        NavSession.start(r, d, stops)
     }
 
     // --- Trajet en transports ---
@@ -256,7 +290,7 @@ class NovaViewModel : ViewModel() {
     }
 
     // --- Arrêts et horaires ---
-    var stops by mutableStateOf(Load<List<StopPlace>>())
+    var nearby by mutableStateOf(Load<List<StopPlace>>())
         private set
     var stop by mutableStateOf<StopPlace?>(null)
         private set
@@ -273,8 +307,8 @@ class NovaViewModel : ViewModel() {
         val at = LocationSource.fix.value?.at ?: center ?: return
         stopJob?.cancel()
         stopJob = viewModelScope.launch {
-            stops = Load(busy = true)
-            Repository.attempt { Repository.stopsAround(at) }.onSuccess { stops = Load(it) }.onFailure { stops = Load(error = Repository.explain(it)) }
+            nearby = Load(busy = true)
+            Repository.attempt { Repository.stopsAround(at) }.onSuccess { nearby = Load(it) }.onFailure { nearby = Load(error = Repository.explain(it)) }
         }
     }
 
@@ -284,8 +318,8 @@ class NovaViewModel : ViewModel() {
         if (text.trim().length < 2) return
         stopJob = viewModelScope.launch {
             delay(350)
-            stops = Load(busy = true)
-            Repository.attempt { Repository.findStops(text.trim(), LocationSource.fix.value?.at) }.onSuccess { stops = Load(it) }.onFailure { stops = Load(error = Repository.explain(it)) }
+            nearby = Load(busy = true)
+            Repository.attempt { Repository.findStops(text.trim(), LocationSource.fix.value?.at) }.onSuccess { nearby = Load(it) }.onFailure { nearby = Load(error = Repository.explain(it)) }
         }
     }
 

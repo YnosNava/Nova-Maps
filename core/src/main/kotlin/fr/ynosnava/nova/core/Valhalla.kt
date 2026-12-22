@@ -12,7 +12,7 @@ import kotlin.math.roundToInt
 object Valhalla {
     const val URL = "https://valhalla1.openstreetmap.de"
 
-    fun routeBody(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0): String =
+    fun routeBody(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0, via: List<LatLon> = emptyList()): String =
         buildJsonObject {
             putJsonArray("locations") {
                 addJsonObject {
@@ -21,13 +21,15 @@ object Valhalla {
                         put("heading", heading.roundToInt() % 360); put("heading_tolerance", 60)
                     }
                 }
+                for (p in via) addJsonObject { put("lat", p.lat); put("lon", p.lon) }
                 addJsonObject { put("lat", to.lat); put("lon", to.lon) }
             }
             put("costing", mode.costing)
             put("format", "osrm")
             put("language", "fr-FR")
             put("units", "kilometers")
-            if (alternates > 0) put("alternates", alternates)
+            // Avec des étapes, le serveur ne propose jamais qu'un seul itinéraire.
+            if (alternates > 0 && via.isEmpty()) put("alternates", alternates)
             putJsonObject("filters") {
                 putJsonArray("attributes") { add("shape_attributes.speed_limit") }
                 put("action", "include")
@@ -69,61 +71,72 @@ object Valhalla {
     private fun parseRoute(route: kotlinx.serialization.json.JsonElement, mode: TravelMode): Route? {
         val path = Path(decodePolyline(route.str("geometry") ?: return null))
         if (path.points.size < 2) return null
-        val leg = route.arr("legs").firstOrNull() ?: return null
+        val legs = route.arr("legs").ifEmpty { return null }
         val limits = IntArray(path.points.size - 1)
-        leg.obj("annotation").arr("maxspeed").forEachIndexed { i, s ->
-            if (i < limits.size) limits[i] = s.num("speed")?.toInt()?.takeIf { it in 5..130 } ?: 0
-        }
         val steps = ArrayList<Step>()
         val lanes = ArrayList<LaneGroup>()
         val tolls = ArrayList<Double>()
         var toll = false
         var motorway = false
         var ferry = false
-        for (s in leg.arr("steps")) {
-            val intersections = s.arr("intersections")
-            val along = intersections.firstOrNull().num("geometry_index")?.let { path.cumulative.getOrNull(it.toInt()) }
-                ?: steps.lastOrNull()?.let { it.along + it.length } ?: 0.0
-            for (x in intersections) {
-                val at = x.num("geometry_index")?.let { path.cumulative.getOrNull(it.toInt()) } ?: continue
-                val classes = x.arr("classes").mapNotNull { it.text }
-                if ("toll" in classes) toll = true
-                if ("motorway" in classes) motorway = true
-                if ("ferry" in classes) ferry = true
-                if (x.obj("toll_collection") != null) tolls += at
-                val group = x.arr("lanes").map(::lane)
-                if (group.size > 1 && group.any { it.good } && group.any { it.arrows.isNotEmpty() }) lanes += LaneGroup(at, group)
-            }
-            if (s.str("mode") == "ferry") ferry = true
-            val m = s.obj("maneuver") ?: continue
-            val type = m.str("type") ?: ""
-            val length = s.num("distance") ?: 0.0
-            val duration = s.num("duration") ?: 0.0
-            // « Quittez le rond-point » n'apprend rien : la consigne d'entrée donne déjà la sortie.
-            val previous = steps.lastOrNull()
-            if (type.startsWith("exit ") && previous?.turn == Turn.ROUNDABOUT) {
-                steps[steps.lastIndex] = previous.copy(
-                    length = previous.length + length,
-                    duration = previous.duration + duration,
-                    road = previous.road.ifBlank { s.str("name") ?: "" },
-                    ref = previous.ref.ifBlank { s.str("ref") ?: "" },
+        val stops = ArrayList<Double>()
+        // Une étape coupe le trajet en deux ; les numéros de points repartent alors de zéro.
+        var base = 0
+        for ((n, leg) in legs.withIndex()) {
+            val speeds = leg.obj("annotation").arr("maxspeed")
+            speeds.forEachIndexed { i, s -> if (base + i < limits.size) limits[base + i] = s.num("speed")?.toInt()?.takeIf { it in 5..130 } ?: 0 }
+            for (s in leg.arr("steps")) {
+                val intersections = s.arr("intersections")
+                val along = intersections.firstOrNull().num("geometry_index")?.let { path.cumulative.getOrNull(base + it.toInt()) }
+                    ?: steps.lastOrNull()?.let { it.along + it.length } ?: 0.0
+                for (x in intersections) {
+                    val at = x.num("geometry_index")?.let { path.cumulative.getOrNull(base + it.toInt()) } ?: continue
+                    val classes = x.arr("classes").mapNotNull { it.text }
+                    if ("toll" in classes) toll = true
+                    if ("motorway" in classes) motorway = true
+                    if ("ferry" in classes) ferry = true
+                    if (x.obj("toll_collection") != null) tolls += at
+                    val group = x.arr("lanes").map(::lane)
+                    if (group.size > 1 && group.any { it.good } && group.any { it.arrows.isNotEmpty() }) lanes += LaneGroup(at, group)
+                }
+                if (s.str("mode") == "ferry") ferry = true
+                val m = s.obj("maneuver") ?: continue
+                val type = m.str("type") ?: ""
+                val length = s.num("distance") ?: 0.0
+                val duration = s.num("duration") ?: 0.0
+                // « Quittez le rond-point » n'apprend rien : la consigne d'entrée donne déjà la sortie.
+                val previous = steps.lastOrNull()
+                if (type.startsWith("exit ") && previous?.turn == Turn.ROUNDABOUT) {
+                    steps[steps.lastIndex] = previous.copy(
+                        length = previous.length + length,
+                        duration = previous.duration + duration,
+                        road = previous.road.ifBlank { s.str("name") ?: "" },
+                        ref = previous.ref.ifBlank { s.str("ref") ?: "" },
+                    )
+                    continue
+                }
+                steps += Step(
+                    turn = turn(type, m.str("modifier") ?: "", s.str("mode") == "ferry"),
+                    roundaboutExit = m.num("exit")?.toInt(),
+                    instruction = m.str("instruction") ?: "",
+                    road = s.str("name") ?: "",
+                    ref = s.str("ref") ?: "",
+                    sign = sign(s.str("destinations"), s.str("exits")),
+                    along = along,
+                    length = length,
+                    duration = duration,
                 )
-                continue
             }
-            steps += Step(
-                turn = turn(type, m.str("modifier") ?: "", s.str("mode") == "ferry"),
-                roundaboutExit = m.num("exit")?.toInt(),
-                instruction = m.str("instruction") ?: "",
-                road = s.str("name") ?: "",
-                ref = s.str("ref") ?: "",
-                sign = sign(s.str("destinations"), s.str("exits")),
-                along = along,
-                length = length,
-                duration = duration,
-            )
+            if (n < legs.lastIndex) {
+                val points = speeds.size.takeIf { it > 0 } ?: leg.arr("steps").lastOrNull().arr("intersections").lastOrNull().num("geometry_index")?.toInt() ?: return null
+                base += points
+                val at = path.cumulative.getOrNull(base) ?: return null
+                stops += at
+                steps.lastOrNull()?.takeIf { it.turn == Turn.ARRIVE }?.let { steps[steps.lastIndex] = it.copy(instruction = "Vous arrivez à votre étape.", along = at) }
+            }
         }
         if (steps.isEmpty()) return null
-        return Route(mode, path, steps, route.num("duration") ?: 0.0, limits, lanes, tolls.sorted(), toll || tolls.isNotEmpty(), motorway, ferry)
+        return Route(mode, path, steps, route.num("duration") ?: 0.0, limits, lanes, tolls.sorted(), toll || tolls.isNotEmpty(), motorway, ferry, stops)
     }
 
     private fun arrow(s: String?): LaneArrow? = when (s) {

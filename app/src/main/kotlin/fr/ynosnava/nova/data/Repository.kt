@@ -87,9 +87,9 @@ object Repository {
         try { call("${Valhalla.URL}/$path", body) } finally { lastValhalla = System.currentTimeMillis() }
     }
 
-    suspend fun routes(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0): List<Route> {
-        val body = askValhalla("route", Valhalla.routeBody(from, to, mode, options, heading, alternates))
-        return withContext(Dispatchers.Default) { Valhalla.parseRoutes(body, mode) }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
+    suspend fun routes(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0, via: List<Place> = emptyList()): List<Route> {
+        val body = askValhalla("route", Valhalla.routeBody(from, to, mode, options, heading, alternates, via.map { it.at }))
+        return withContext(Dispatchers.Default) { Valhalla.parseRoutes(body, mode).map { it.named(via.map { p -> p.name }) } }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
     }
 
     suspend fun speedLimit(at: LatLon, heading: Double): Int = Valhalla.parseLimit(askValhalla("locate", Valhalla.locateBody(at, heading)))

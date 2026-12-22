@@ -68,6 +68,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     var onMarker: (String) -> Unit = {}
     /** L'utilisateur a bougé la carte lui-même. */
     var onGesture: () -> Unit = {}
+    /** Un autre itinéraire touché sur la carte. */
+    var onAlternate: (Int) -> Unit = {}
     var onBearing: ((Double) -> Unit)? = null
     var onLongPress: (LatLon) -> Unit = {}
     var onIdle: (LatLon, Double) -> Unit = { _, _ -> }
@@ -101,7 +103,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 val r = 24f
                 val hit = m.queryRenderedFeatures(android.graphics.RectF(at.x - r, at.y - r, at.x + r, at.y + r), "markers", "fuel-bubbles", "fuel-dots").firstOrNull { it.hasProperty("id") && it.getStringProperty("id").isNotEmpty() }
                 if (hit != null) onMarker(hit.getStringProperty("id"))
-                hit != null
+                val other = if (hit != null) null else m.queryRenderedFeatures(android.graphics.RectF(at.x - r, at.y - r, at.x + r, at.y + r), "alt-line").firstOrNull()
+                if (other != null) onAlternate(other.getNumberProperty("index").toInt())
+                hit != null || other != null
             }
             night?.let { n -> night = null; setLook(n, satellite) }
         }
@@ -148,7 +152,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             lineColor(color), lineWidth(width(a, b, c)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
         below(LineLayer("rail-casing", "rails").withProperties(lineColor(if (satellite || night != false) Icons.VOID else Color.WHITE), lineWidth(width(1.6f, 5.5f, 9f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         below(LineLayer("rail-lines", "rails").withProperties(lineColor(get("color")), lineWidth(width(1.2f, 3.5f, 6f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
-        below(lineLayer("alt-line", "alt", 0xFF5B6B86.toInt(), 3f, 7f, 16f))
+        // Les autres itinéraires en bleu foncé, cerclés de clair pour ressortir de nuit comme de jour.
+        below(lineLayer("alt-casing", "alt", if (satellite || night != false) 0xFF9DB8FF.toInt() else 0xFF14308A.toInt(), 4.4f, 9f, 21f))
+        below(lineLayer("alt-line", "alt", 0xFF2450D8.toInt(), 3f, 7f, 18f))
         below(lineLayer("route-casing", "route", 0xFF06404B.toInt(), 5f, 11f, 26f))
         below(lineLayer("route-line", "route", Icons.SIGNAL, 3.4f, 8f, 20f))
         below(lineLayer("zone-line", "zones", Icons.WARN, 3.4f, 8f, 20f))
@@ -188,7 +194,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     private fun drawRoutes() {
         val r = routes.getOrNull(selected)
-        source("alt")?.setGeoJson(FeatureCollection.fromFeatures(routes.filterIndexed { i, _ -> i != selected }.map { Feature.fromGeometry(line(it.path.points)) }))
+        source("alt")?.setGeoJson(FeatureCollection.fromFeatures(routes.withIndex().filter { it.index != selected }.map { (i, r) -> Feature.fromGeometry(line(r.path.points)).apply { addNumberProperty("index", i) } }))
         val rest = r?.path?.slice(driven, r.length).orEmpty()
         source("route")?.setGeoJson(FeatureCollection.fromFeatures(if (rest.size > 1) listOf(Feature.fromGeometry(line(rest))) else emptyList()))
         source("zones")?.setGeoJson(FeatureCollection.fromFeatures(if (r == null) emptyList() else hazards.filter { it.end > driven }.mapNotNull { h ->
@@ -265,6 +271,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             own += Marker(r.path.points.last(), "pin")
             r.tolls.forEach { own += Marker(r.path.pointAt(it), "toll") }
             hazards.forEach { own += Marker(r.path.pointAt(it.start), "danger") }
+            r.stops.forEachIndexed { i, at -> own += Marker(r.path.pointAt(at), "place", "${i + 1}") }
         }
         journey?.let { j ->
             j.legs.last().to.at?.let { own += Marker(it, "pin") }
