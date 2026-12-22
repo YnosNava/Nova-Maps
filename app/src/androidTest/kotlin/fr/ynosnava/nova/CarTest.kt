@@ -76,6 +76,19 @@ class CarTest {
         val h = NavSession.state.value!!.hazards.first { it.start > 4000 }
         drive(h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("23-voiture-zone")
 
+        // Les boutons + et − : le niveau tient quand la vitesse change, et la flèche reste suivie.
+        val map = fr.ynosnava.nova.map.NovaMapDebug.car!!
+        fun level(): Double { var z = 0.0; inst.runOnMainSync { z = map.map!!.cameraPosition.zoom }; return z }
+        fun buttons() = (host.template() as NavigationTemplate).mapActionStrip!!.actions
+        fun last() = host.template().let { LocationSource.fix.value!!.at }
+        repeat(3) { tap(buttons()[1]); Thread.sleep(400) }; Thread.sleep(1500)
+        val low = fr.ynosnava.nova.data.Settings.now.carZoom!!; assertTrue("${level()} au lieu de $low", kotlin.math.abs(level() - low) < .05); shot("24-voiture-moins")
+        drive(h.start - 400, h.start - 370, 6.0); Thread.sleep(1500); assertTrue("à 20 km/h : ${level()}", kotlin.math.abs(level() - low) < .05 && map.following)
+        repeat(4) { tap(buttons()[0]); Thread.sleep(400) }; Thread.sleep(1500)
+        assertTrue("${level()}, parti de $low", kotlin.math.abs(level() - low - 2.4) < .05 && map.following); shot("25-voiture-plus")
+        inst.runOnMainSync { val p = map.map!!.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(last().lat, last().lon)); assertTrue("flèche à ${p.x}, ${p.y}", p.x in 350f..650f && p.y in 200f..480f) }
+        inst.runOnMainSync { fr.ynosnava.nova.data.Settings.update { it.copy(carZoom = null) } }
+
         // Glisser la carte fait apparaître « Recentrer ».
         host.scroll(120f, 0f); Thread.sleep(1500)
         tap((host.template() as NavigationTemplate).actionStrip!!.actions.first { it.title.toString() == "Recentrer" })

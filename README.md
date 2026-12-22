@@ -30,6 +30,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 
 **Écran de la voiture**
 - Compatible avec [fair-auto](https://github.com/YnosNava/fair-auto) et conçue pour Android Auto.
+- Boutons + et − : le zoom choisi tient, centré sur votre flèche.
 
 ![Choix de l'itinéraire et approche d'une bifurcation](docs/voiture.jpg)
 

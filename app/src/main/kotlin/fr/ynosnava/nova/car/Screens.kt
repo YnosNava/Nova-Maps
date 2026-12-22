@@ -39,6 +39,8 @@ private fun metres(m: Double): Distance = when {
 
 private fun icon(b: android.graphics.Bitmap) = CarIcon.Builder(IconCompat.createWithBitmap(b)).build()
 
+private const val ZOOM_STEP = 0.6
+
 /** L'écran de conduite : la carte, et le guidage quand un trajet est lancé. */
 class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Screen(context) {
     private val navigation = context.getCarService(NavigationManager::class.java)
@@ -114,6 +116,9 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         LaneArrow.SHARP_RIGHT -> LaneDirection.SHAPE_SHARP_RIGHT; LaneArrow.UTURN -> LaneDirection.SHAPE_U_TURN_LEFT
     }
 
+    private fun zoom(plus: Boolean): Action = Action.Builder().setIcon(icon(Icons.zoom(96, plus)))
+        .setOnClickListener { renderer.zoom(if (plus) ZOOM_STEP else -ZOOM_STEP) }.build()
+
     override fun onGetTemplate(): Template {
         val s = NavSession.state.value
         val g = s?.guidance
@@ -124,6 +129,8 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         } else strip.addAction(Action.Builder().setTitle(if (g?.arrived == true) "Terminer" else "Arrêter").setOnClickListener { NavSession.stop() }.build())
         if (!renderer.following) strip.addAction(Action.Builder().setTitle("Recentrer").setOnClickListener { renderer.recenter(); invalidate() }.build())
         val t = NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(Icons.PANEL, Icons.PANEL))
+        // Une action de carte n'a droit qu'à une icône ; l'hôte les range lui-même au bord.
+        if (carContext.carAppApiLevel >= 2) t.setMapActionStrip(ActionStrip.Builder().addAction(zoom(true)).addAction(zoom(false)).build())
         if (s == null) return t.build()
         t.setNavigationInfo(when {
             s.problem != null && s.guidance?.offRoute == true -> MessageInfo.Builder("Hors de l'itinéraire").setText(s.problem).build()

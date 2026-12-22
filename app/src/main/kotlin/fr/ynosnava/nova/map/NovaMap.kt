@@ -111,9 +111,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         }
     }
 
-    init { if (!carScreen) NovaMapDebug.last = this }
+    init { if (carScreen) NovaMapDebug.car = this else NovaMapDebug.last = this }
 
-    fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
+    fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; if (NovaMapDebug.car === this) NovaMapDebug.car = null; animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
 
     fun setLook(value: Boolean, photo: Boolean = false) {
         if (night == value && satellite == photo) return
@@ -163,7 +163,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         below(LineLayer("legs-street", "legs").withProperties(lineColor(get("color")), lineWidth(width(2f, 4.5f, 8f)), lineDasharray(arrayOf(0.6f, 1.4f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(eq(get("street"), literal(true))))
         s.addLayer(SymbolLayer("markers", "markers").withProperties(
             iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Icons.VOID),
-            textAllowOverlap(true), iconIgnorePlacement(false)))
+            // Le plus important par-dessus : une étape ne doit pas disparaître sous un péage.
+            symbolSortKey(get("rank")), textAllowOverlap(true), iconIgnorePlacement(false)))
         // Les stations : un point toujours visible, et la bulle de prix dès qu'il y a la place.
         s.addLayerBelow(CircleLayer("fuel-dots", "fuel").withProperties(
             circleColor(get("color")), circleStrokeColor(Icons.VOID), circleStrokeWidth(1f),
@@ -277,9 +278,10 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             j.legs.last().to.at?.let { own += Marker(it, "pin") }
             j.legs.filter { !it.kind.street }.forEach { l -> l.from.at?.let { own += Marker(it, "stop") }; l.to.at?.let { own += Marker(it, "stop") } }
         }
-        source("markers")?.setGeoJson(FeatureCollection.fromFeatures((own + markers).map { m ->
+        source("markers")?.setGeoJson(FeatureCollection.fromFeatures((own + markers).mapIndexed { i, m ->
             Feature.fromGeometry(m.at.point()).apply {
                 addStringProperty("icon", m.icon); addStringProperty("label", m.label); addStringProperty("id", m.id)
+                addNumberProperty("rank", i)
                 addStringProperty("anchor", if (m.icon == "pin") "bottom" else "center")
             }
         }))
@@ -325,6 +327,22 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     private fun aim(at: LatLon, b: Double, zoom: Double) = Pose(at, b, if (!headingUp) 0.0 else if (navigating) b else live ?: b, zoom, if (navigating && headingUp) 52.0 else 0.0)
 
+    /** Le zoom choisi au bouton ; null : il suit la vitesse. */
+    var fixedZoom: Double? = null
+
+    /** Un cran de zoom, toujours centré sur la flèche. Rend le niveau à retenir. */
+    fun stepZoom(by: Double): Double {
+        // Carte déplacée à la main : on part de ce que l'on voit, pas de l'ancien niveau.
+        val now = if (following) fixedZoom ?: pose?.zoom else null
+        val z = ((now ?: map?.cameraPosition?.zoom ?: 15.0) + by).coerceIn(6.0, 19.0)
+        fixedZoom = z
+        val p = pose ?: return z
+        val next = aim(p.at, p.bearing, z)
+        pose = next
+        if (following) place(next, true) else follow(true)
+        return z
+    }
+
     /** Déplace la flèche (ou le point) et, si on la suit, la caméra avec elle, dans un même mouvement. */
     fun moveTo(at: LatLon, bearing: Double?, speed: Double, navigation: Boolean) {
         val changed = navigation != navigating
@@ -334,7 +352,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         val b = bearing ?: pose?.bearing ?: 0.0
         val z = when { !navigation -> 15.5; speed > 27 -> 15.2; speed > 16 -> 16.0; speed > 8 -> 16.8; else -> 17.4 }
         pose.let { old ->
-            val next = aim(at, b, if (carScreen) z - 0.6 else z)
+            val next = aim(at, b, fixedZoom ?: if (carScreen) z - 0.6 else z)
             pose = next
             place(next, !changed && old != null && distance(old.at, at) < 400, old)
         }
@@ -392,5 +410,5 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     fun zoomBy(factor: Double, x: Float, y: Float) { follow(false); map?.moveCamera(CameraUpdateFactory.zoomBy(kotlin.math.ln(factor) / kotlin.math.ln(2.0), android.graphics.Point(x.toInt(), y.toInt()))) }
 }
 
-/** La carte du téléphone, pour les essais. */
-internal object NovaMapDebug { var last: NovaMap? = null }
+/** Les cartes du téléphone et de la voiture, pour les essais. */
+internal object NovaMapDebug { var last: NovaMap? = null; var car: NovaMap? = null }

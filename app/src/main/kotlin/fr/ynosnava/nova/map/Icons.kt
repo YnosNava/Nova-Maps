@@ -111,6 +111,12 @@ object Icons {
         }
     }
 
+    /** « + » et « − » de l'écran de la voiture. */
+    fun zoom(size: Int, plus: Boolean): Bitmap = draw(size, size) {
+        val c = size / 2f; val r = size * .3f; val ink = stroke(TEXT, size * .11f)
+        drawLine(c - r, c, c + r, c, ink); if (plus) drawLine(c, c - r, c, c + r, ink)
+    }
+
     /** Pastille pleine d'un résultat de recherche. */
     fun bubble(size: Int, color: Int): Bitmap = draw(size, size) {
         val c = size / 2f

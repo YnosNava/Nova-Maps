@@ -274,6 +274,10 @@ private fun CarTab(prefs: Prefs) {
         if (prefs.showFuel && prefs.fuels.isNotEmpty()) PriceRanges(prefs)
 
         Section("Écran de la voiture")
+        Body("Zoom de la carte", weight = FontWeight.Medium)
+        Body(if (prefs.carZoom == null) "Il suit votre vitesse. Les boutons + et − de l'écran le fixent." else "Fixé par les boutons + et − de l'écran.", color = Nova.Muted, size = 13.sp)
+        if (prefs.carZoom != null) { Spacer(Modifier.height(8.dp)); Action("Revenir au zoom automatique") { Settings.update { it.copy(carZoom = null) } } }
+        Spacer(Modifier.height(16.dp))
         var always by remember { mutableStateOf(context.checkSelfPermission(Manifest.permission.ACCESS_BACKGROUND_LOCATION) == PackageManager.PERMISSION_GRANTED) }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { always = it }
         Body(if (always) "La position fonctionne même téléphone verrouillé." else "Pour lancer un trajet depuis la voiture, téléphone verrouillé, choisissez « Toujours autoriser ».", color = Nova.Muted, size = 14.sp)

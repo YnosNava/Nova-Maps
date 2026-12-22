@@ -97,7 +97,8 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     }
 
     fun recenter() { stage?.map?.follow(true) }
-    fun zoom(factor: Double) { stage?.map?.let { it.zoomBy(factor, it.view.width / 2f, it.view.height / 2f) } }
+    /** Le niveau choisi tient tout le trajet, et les suivants. */
+    fun zoom(by: Double) { stage?.map?.stepZoom(by)?.let { z -> Settings.update { it.copy(carZoom = z) } } }
 
     fun showPreview(routes: List<Route>, index: Int) {
         preview = routes to index
@@ -116,6 +117,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         val fix = LocationSource.fix.value
         val g = s?.guidance
         val p = preview
+        st.map.fixedZoom = Settings.now.carZoom
         if (s != null) st.map.setRoutes(listOf(s.route), 0, s.hazards) else if (p != null) st.map.setRoutes(p.first, p.second) else st.map.setRoutes(emptyList(), 0)
         if (g != null && fix != null) { st.map.moveTo(g.position, g.bearing, fix.speed, true); st.map.setDriven(g.along) }
         else if (fix != null) st.map.moveTo(fix.at, fix.bearing, fix.speed, fix.speed > 3)

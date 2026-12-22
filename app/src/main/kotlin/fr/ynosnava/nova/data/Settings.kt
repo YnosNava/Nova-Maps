@@ -25,6 +25,8 @@ data class Prefs(
     val satellite: Boolean = false,
     /** Chercher une nouvelle version à l'ouverture. */
     val autoUpdate: Boolean = true,
+    /** Le zoom fixé sur l'écran de la voiture ; null : automatique. */
+    val carZoom: Double? = null,
     val fuels: Set<Fuel> = setOf(Fuel.GPL, Fuel.E10),
     /** Seulement les seuils modifiés ; les autres suivent les valeurs par défaut. */
     val ranges: Map<Fuel, PriceRange> = emptyMap(),
@@ -67,6 +69,7 @@ object Settings {
             showRails = flag("showRails", false),
             satellite = flag("satellite", false),
             autoUpdate = flag("autoUpdate", true),
+            carZoom = store.getFloat("carZoom", 0f).toDouble().takeIf { it > 0 },
             fuels = store.getString("fuels", null)?.split(',')?.mapNotNull { n -> Fuel.entries.firstOrNull { it.name == n } }?.toSet() ?: setOf(Fuel.GPL, Fuel.E10),
             ranges = Fuel.entries.mapNotNull { f ->
                 val c = store.getString("range${f.name}", null)?.split(' ')?.mapNotNull { it.toDoubleOrNull() }
@@ -94,7 +97,7 @@ object Settings {
         val p = change(flow.value)
         flow.value = p
         store.edit().apply {
-            putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putString("fuels", p.fuels.joinToString(",") { it.name })
+            putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
             Fuel.entries.forEach { f -> putString("range${f.name}", p.ranges[f]?.let { "${it.green} ${it.red}" }) }
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())
