@@ -93,7 +93,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
 
     fun refreshTheme() {
         val night = when (Settings.now.theme) { fr.ynosnava.nova.data.Theme.DAY -> false; fr.ynosnava.nova.data.Theme.NIGHT -> true; else -> carContext.isDarkMode }
-        stage?.map?.setNight(night)
+        stage?.map?.setLook(night)
     }
 
     fun recenter() { stage?.map?.follow(true) }

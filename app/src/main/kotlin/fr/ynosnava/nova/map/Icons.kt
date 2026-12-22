@@ -99,6 +99,18 @@ object Icons {
         drawPath(p, fill(back)); drawPath(p, stroke(line, width))
     }
 
+    /** Pastille d'une ligne : ronde pour le métro, carrée adoucie pour le train et le tramway. */
+    fun line(px: Float, text: String, color: Int, dark: Boolean, round: Boolean): Bitmap {
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 12f; this.color = if (dark) VOID else Color.WHITE; typeface = Typeface.DEFAULT_BOLD }
+        val w = maxOf(22f, p.measureText(text) + 11f)
+        return draw((w * px).toInt(), (22 * px).toInt()) {
+            scale(px, px)
+            val r = if (round) 11f else 6f
+            drawRoundRect(0f, 0f, w, 22f, r, r, fill(VOID)); drawRoundRect(1f, 1f, w - 1, 21f, r - 1, r - 1, fill(Color.WHITE)); drawRoundRect(2f, 2f, w - 2, 20f, r - 2, r - 2, fill(color))
+            drawText(text, w / 2, 15.4f, p)
+        }
+    }
+
     /** Pastille pleine d'un résultat de recherche. */
     fun bubble(size: Int, color: Int): Bitmap = draw(size, size) {
         val c = size / 2f

@@ -63,7 +63,11 @@ fun NovaRoot(vm: NovaViewModel) {
         map.onIdle = { at, z -> center = at; zoom = z }
         onDispose { map.destroy() }
     }
-    LaunchedEffect(night) { map.setNight(night) }
+    LaunchedEffect(night, prefs.satellite) { map.setLook(night, prefs.satellite) }
+    LaunchedEffect(prefs.showRails) { while (prefs.showRails && vm.tracks.isEmpty()) { vm.loadRails(); kotlinx.coroutines.delay(60_000) } }
+    // Au volant, les lignes de métro ne feraient que gêner.
+    val rails = vm.tracks.takeIf { prefs.showRails && nav == null && it.isNotEmpty() }
+    LaunchedEffect(rails) { map.setRails(rails?.let { withContext(Dispatchers.Default) { NovaMap.RailData(it) } }) }
 
     val s = nav
     val guidance = s?.guidance
@@ -117,8 +121,8 @@ fun NovaRoot(vm: NovaViewModel) {
         if (s != null) w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    BackHandler(enabled = s != null || vm.station != null || vm.screen != Screen.MAP) {
-        when { vm.station != null -> vm.station = null; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
+    BackHandler(enabled = s != null || vm.station != null || vm.layers || vm.screen != Screen.MAP) {
+        when { vm.station != null -> vm.station = null; vm.layers -> vm.layers = false; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
     }
 
     Box(Modifier.fillMaxSize().background(Nova.Void)) {
@@ -141,6 +145,7 @@ fun NovaRoot(vm: NovaViewModel) {
             Screen.SETTINGS -> SettingsScreen(vm, prefs)
             else -> Unit
         }
+        if (vm.layers && vm.screen == Screen.MAP && s == null) LayersCard(vm, prefs, Modifier.align(Alignment.BottomCenter))
         vm.station?.let { StationCard(it, prefs, Modifier.align(Alignment.BottomCenter), onGo = { vm.station = null; if (s != null) NavSession.stop(); vm.pickStation(it) }, onClose = { vm.station = null }) }
     }
 }
@@ -166,14 +171,37 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-            Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap", color = Nova.Muted, size = 10.sp) }
+            Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); if (prefs.showRails && vm.railNote.isNotBlank()) Body(vm.railNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap" + if (prefs.satellite) " · IGN" else "", color = Nova.Muted, size = 10.sp) }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Action("Calques") { vm.layers = true }
                 if (!following) Action("Recentrer", onClick = onRecenter)
                 if (speed > 1.4) SpeedBadge(speed, limit)
             }
         }
     }
+}
+
+/** Ce que montre la carte : le fond, puis ce qu'on pose dessus. */
+@Composable
+private fun LayersCard(vm: NovaViewModel, prefs: fr.ynosnava.nova.data.Prefs, modifier: Modifier) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
+    Row(verticalAlignment = Alignment.CenterVertically) { Mono("Calques", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.layers = false } }
+    Spacer(Modifier.height(12.dp))
+    Body("Fond", color = Nova.Muted, size = 13.sp)
+    Spacer(Modifier.height(6.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Plan", !prefs.satellite) { Settings.update { it.copy(satellite = false) } }
+        Chip("Satellite", prefs.satellite) { Settings.update { it.copy(satellite = true) } }
+    }
+    Spacer(Modifier.height(14.dp))
+    Body("Par-dessus", color = Nova.Muted, size = 13.sp)
+    Spacer(Modifier.height(6.dp))
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip("Carburants", prefs.showFuel) { Settings.update { it.copy(showFuel = !it.showFuel) } }
+        Chip("Métro, RER, trains, trams", prefs.showRails) { Settings.update { it.copy(showRails = !it.showRails) } }
+    }
+    if (prefs.showRails) { Spacer(Modifier.height(10.dp)); Body(when { vm.railNote.isNotBlank() -> vm.railNote; vm.tracks.isEmpty() -> "Chargement des lignes..."; else -> "Lignes d'Île-de-France." }, color = if (vm.railNote.isNotBlank()) Nova.Warn else Nova.Muted, size = 13.sp) }
+    if (prefs.satellite) { Spacer(Modifier.height(6.dp)); Body("Photos aériennes de l'IGN, en France. Elles consomment plus de données.", color = Nova.Muted, size = 13.sp) }
 }
 
 @Composable

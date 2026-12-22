@@ -39,6 +39,19 @@ class CoreTest {
     private val route get() = Valhalla.parseRoutes(routeJson(), TravelMode.CAR).single()
     private fun fix(along: Double, speed: Double = 30.0, side: Double = 0.0, t: Long = 0) = Fix(offset(route.path.pointAt(along), side, 90.0), speed, route.path.bearingAt(along), 5.0, t)
 
+    @Test fun lignesFerrees() {
+        fun f(mode: String, name: String, color: String, geo: String) = """{"type":"Feature","geometry":$geo,"properties":{"mode":"$mode","res_com":"$name","colourweb_hexa":$color}}"""
+        val line = """{"type":"LineString","coordinates":[[2.30,48.80],[2.31,48.81],[2.32,48.82]]}"""
+        val multi = """{"type":"MultiLineString","coordinates":[[[2.1,48.1],[2.2,48.2]],[[2.3,48.3],[2.4,48.4]]]}"""
+        val t = Rails.parse("""{"type":"FeatureCollection","features":[${f("METRO", "METRO 14", "\"640082\"", line)},${f("TRAMWAY", "TRAM 3a", "\"FF5A00\"", multi)},${f("RER", "TER HAUTS-DE-FRANCE", "\"008b5b\"", line)},${f("TRAIN", "TRAIN J", "null", line)},${f("RER", "RER B", "\"5091cb\"", line)}]}""")
+        assertEquals(listOf("14", "T3a", "T3a", "B"), t.map { it.label })
+        assertEquals(LatLon(48.81, 2.31), t[0].middle); assertEquals("#ff5a00", t[1].color)
+        assertEquals("#ffbe00", Rails.onDark("#ffbe00")); assertTrue(Rails.onDark("#640082") != "#640082")
+        assertTrue(Rails.darkText("#ffbe00")); assertFalse(Rails.darkText("#640082"))
+        assertTrue("ligne-T3a" in Rails.badges(t)); assertTrue("[2.310000,48.810000]" in Rails.lines(t, true))
+        assertTrue("ORTHOPHOTOS" in MapStyle.json(true, true)); assertFalse("ORTHOPHOTOS" in MapStyle.json(true))
+    }
+
     @Test fun `la route est lue en entier`() {
         val r = route
         assertEquals(4000.0, r.length, 15.0)

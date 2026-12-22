@@ -19,6 +19,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 **Voiture**
 - Limitation au-dessus de la vitesse, voies à suivre, panneaux de sortie avec leurs directions.
 - Péages, zones de danger, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
+- **Calques** : plan ou vue satellite, avec ou sans carburants, avec ou sans les lignes de métro, RER, Transilien et tramway.
 - Éviter les péages, les autoroutes ou les ferries.
 
 **Transports**
@@ -80,6 +81,8 @@ Où les obtenir :
 
 | Quoi | Source |
 | --- | --- |
+| Photos aériennes | [IGN Géoplateforme](https://geoservices.ign.fr), Licence Ouverte |
+| Tracé des lignes | [Île-de-France Mobilités](https://data.iledefrance-mobilites.fr/explore/dataset/traces-du-reseau-ferre-idf/), Licence Ouverte |
 | Carte | [OpenFreeMap](https://openfreemap.org), [OpenMapTiles](https://openmaptiles.org), © [OpenStreetMap](https://www.openstreetmap.org/copyright) |
 | Itinéraires | [Valhalla](https://github.com/valhalla/valhalla), serveur public de FOSSGIS |
 | Recherche | [Photon](https://photon.komoot.io), Base Adresse Nationale |

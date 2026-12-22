@@ -345,6 +345,16 @@ class NovaViewModel : ViewModel() {
     var fuelNote by mutableStateOf("")
         private set
 
+    var tracks by mutableStateOf<List<Track>>(emptyList()); private set
+    var railNote by mutableStateOf(""); private set
+    /** Le panneau des calques est-il ouvert ? */
+    var layers by mutableStateOf(false)
+    private var railJob: kotlinx.coroutines.Job? = null
+    fun loadRails() {
+        if (!Settings.now.showRails || tracks.isNotEmpty() || railJob?.isActive == true) return
+        railJob = viewModelScope.launch { Repository.attempt { Repository.rails() }.onSuccess { tracks = it; railNote = "" }.onFailure { railNote = "Tracé des lignes indisponible." } }
+    }
+
     fun loadStations() {
         if (!Settings.now.showFuel) return
         viewModelScope.launch { Repository.attempt { Repository.stations() }.onSuccess { stations = it; fuelNote = "" }.onFailure { fuelNote = "Prix des carburants indisponibles." } }

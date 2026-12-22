@@ -220,7 +220,7 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         Action(if (found != null) "Télécharger ${found.first}" else "Chercher une mise à jour", filled = found != null) { if (found != null) uri.openUri(found.second) else vm.checkUpdate() }
         if (vm.updateNote.isNotBlank()) Body(vm.updateNote, Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(6.dp))
-        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
+        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("OpenStreetMap", false) { uri.openUri("https://www.openstreetmap.org/copyright") }

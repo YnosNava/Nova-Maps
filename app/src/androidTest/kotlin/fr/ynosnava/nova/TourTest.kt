@@ -55,6 +55,14 @@ class TourTest {
             assertTrue(Settings.now.range(Fuel.GPL).level(1.2) == PriceLevel.LOW && Settings.now.range(Fuel.E10) == Fuel.E10.range)
             ui { Settings.init(act) }; assertTrue("seuil gardé", Settings.now.range(Fuel.GPL) == PriceRange(1.3, 1.5))
             ui { Settings.update { it.copy(ranges = emptyMap()) } }
+            // Les calques : lignes ferrées, sans carburants, puis la photo aérienne.
+            ui { Settings.update { it.copy(showFuel = false, showRails = true) }; NovaMapDebug.last?.center(LatLon(48.8566, 2.3522), 12.0) }
+            until("lignes") { vm.tracks.size > 500 }; assertTrue("RER, métro et tram", vm.tracks.map { it.label }.toSet().containsAll(listOf("A", "14", "T3a", "J")))
+            Thread.sleep(8000); shot("01f-lignes"); ui { NovaMapDebug.last?.center(LatLon(48.8566, 2.3522), 9.6) }; Thread.sleep(6000); shot("01g-lignes-loin")
+            ui { vm.layers = true; Settings.update { it.copy(satellite = true) }; NovaMapDebug.last?.center(LatLon(48.8583, 2.2945), 15.5) }; Thread.sleep(12_000); shot("01h-calques")
+            ui { vm.layers = false; Settings.update { it.copy(showRails = false, showFuel = true) }; NovaMapDebug.last?.center(paris, 13.5) }; Thread.sleep(10_000); shot("01i-satellite")
+            ui { NovaMapDebug.last?.center(paris, 18.5) }; Thread.sleep(8000); shot("01j-satellite-pres")
+            ui { Settings.update { it.copy(satellite = false) } }; Thread.sleep(3000)
             ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.type("gare de lyon paris") }
             until("recherche") { !vm.results.value.isNullOrEmpty() }; Thread.sleep(1500); shot("02-recherche")
 

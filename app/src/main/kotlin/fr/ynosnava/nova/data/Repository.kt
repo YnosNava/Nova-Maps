@@ -137,6 +137,20 @@ object Repository {
         stationCache ?: withContext(Dispatchers.Default) { if (f.exists()) Fuels.stations(f.readText()) else emptyList() }.also { stationCache = it }
     }
 
+    // --- Lignes ferrées ---
+
+    /** Le tracé des lignes bouge peu : une fois par mois suffit, puis il sert hors réseau. */
+    suspend fun rails(): List<Track> {
+        val f = File(files, "lignes.json")
+        val stale = System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(30)
+        if (stale) {
+            val r = attempt { call(Rails.url) }.mapCatching { body -> body to withContext(Dispatchers.Default) { Rails.parse(body) } }
+            r.getOrNull()?.let { (body, list) -> if (list.size > 500) { withContext(Dispatchers.IO) { f.writeText(body) }; return list } }
+            if (!f.exists()) throw r.exceptionOrNull() ?: IOException("Lignes incomplètes")
+        }
+        return withContext(Dispatchers.Default) { Rails.parse(f.readText()) }
+    }
+
     // --- Transports ---
 
     suspend fun journeys(from: LatLon, to: LatLon, time: Instant, arriveBy: Boolean, bike: Boolean): List<Journey> = coroutineScope {

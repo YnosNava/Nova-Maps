@@ -59,6 +59,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         private set
     private var style: Style? = null
     private var night: Boolean? = null
+    private var satellite = false
 
     /** La caméra suit-elle la position ? */
     var following = true
@@ -100,7 +101,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 if (hit != null) onMarker(hit.getStringProperty("id"))
                 hit != null
             }
-            night?.let { n -> night = null; setNight(n) }
+            night?.let { n -> night = null; setLook(n, satellite) }
         }
     }
 
@@ -108,15 +109,15 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; animator?.cancel(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
 
-    fun setNight(value: Boolean) {
-        if (night == value) return
-        night = value
+    fun setLook(value: Boolean, photo: Boolean = false) {
+        if (night == value && satellite == photo) return
+        night = value; satellite = photo
         val m = map ?: return
         style = null
         val d = context.resources.displayMetrics.density
         fun px(dp: Int) = (dp * d).toInt()
         m.setStyle(
-            Style.Builder().fromJson(MapStyle.json(value)).apply {
+            Style.Builder().fromJson(MapStyle.json(value, photo)).apply {
                 // La carte met l'image à l'échelle de sa densité : celle de cet écran-ci, pas du téléphone.
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
@@ -134,15 +135,17 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 }
                 tag("shield-a", Icons.MOTORWAY); tag("shield-n", Icons.OFFLINE); tag("shield-d", Icons.ROAD)
             },
-        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); drawFuel(); pose?.let { place(it, false) } }
+        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); drawFuel(); drawRails(); pose?.let { place(it, false) } }
     }
 
     private fun decorate(s: Style) {
-        for (id in listOf("alt", "route", "zones", "legs", "fuel", "markers", "puck")) s.addSource(GeoJsonSource(id))
+        for (id in listOf("rails", "rail-badges", "alt", "route", "zones", "legs", "fuel", "markers", "puck")) s.addSource(GeoJsonSource(id))
         val width = { a: Float, b: Float, c: Float -> interpolate(exponential(1.5f), zoom(), stop(6, a), stop(14, b), stop(18, c)) }
         fun below(l: LineLayer) = if (s.getLayer("shield-a") != null) s.addLayerBelow(l, "shield-a") else s.addLayer(l)
         fun lineLayer(id: String, source: String, color: Int, a: Float, b: Float, c: Float) = LineLayer(id, source).withProperties(
             lineColor(color), lineWidth(width(a, b, c)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
+        below(LineLayer("rail-casing", "rails").withProperties(lineColor(if (satellite || night != false) Icons.VOID else Color.WHITE), lineWidth(width(1.6f, 5.5f, 9f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
+        below(LineLayer("rail-lines", "rails").withProperties(lineColor(get("color")), lineWidth(width(1.2f, 3.5f, 6f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         below(lineLayer("alt-line", "alt", 0xFF5B6B86.toInt(), 3f, 7f, 16f))
         below(lineLayer("route-casing", "route", 0xFF06404B.toInt(), 5f, 11f, 26f))
         below(lineLayer("route-line", "route", Icons.SIGNAL, 3.4f, 8f, 20f))
@@ -161,6 +164,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             iconImage(get("icon")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_CENTER), textOffset(arrayOf(0f, -2.1f)), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
             textField(format(formatEntry(get("fuel"), FormatOption.formatFontScale(0.72)), formatEntry(literal("\n")), formatEntry(get("label")))),
             textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(get("color"))), "markers")
+        s.addLayerBelow(SymbolLayer("rail-badges", "rail-badges").withProperties(iconImage(get("icon")), iconPadding(14f), symbolSortKey(get("rank")),
+            iconSize(interpolate(linear(), zoom(), stop(9, 0.7f), stop(13, 1f)))).apply { minZoom = 9f }, "fuel-dots")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
             iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
     }
@@ -214,6 +219,30 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", "#%06x".format(tint(l) and 0xFFFFFF))
             }
         }))
+    }
+
+    private var tracks: List<Track> = emptyList()
+    private var railLines = emptyMap<Boolean, String>()
+    private var railBadges = ""
+
+    /** À appeler hors du fil d'affichage : il y a des dizaines de milliers de points. */
+    class RailData(val tracks: List<Track>) {
+        val lines = mapOf(true to Rails.lines(tracks, true), false to Rails.lines(tracks, false))
+        val badges = Rails.badges(tracks)
+    }
+
+    fun setRails(data: RailData?) { tracks = data?.tracks.orEmpty(); railLines = data?.lines.orEmpty(); railBadges = data?.badges.orEmpty(); drawRails() }
+
+    private fun drawRails() {
+        val s = style ?: return
+        val d = context.resources.displayMetrics.density
+        for (t in tracks.distinctBy { it.label }) if (s.getImage("ligne-${t.label}") == null) {
+            val b = Icons.line(d, t.label, Color.parseColor(t.color), Rails.darkText(t.color), t.family == Track.Family.METRO)
+            b.density = context.resources.displayMetrics.densityDpi; s.addImage("ligne-${t.label}", b)
+        }
+        val none = FeatureCollection.fromFeatures(emptyList<Feature>())
+        source("rails")?.let { src -> railLines[satellite || night != false]?.let(src::setGeoJson) ?: src.setGeoJson(none) }
+        source("rail-badges")?.let { src -> if (tracks.isEmpty()) src.setGeoJson(none) else src.setGeoJson(railBadges) }
     }
 
     /** Le cadre visible entre deux hauteurs d'écran, du coin sud-ouest au coin nord-est. */
