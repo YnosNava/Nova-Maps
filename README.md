@@ -5,9 +5,7 @@
 Navigation libre pour Android, sans service Google, sans compte, sans pisteur.
 Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écran de la voiture.
 
-![Carburants, recherche sur la carte, guidage, transports et réglages](docs/telephone.jpg)
-
-![Prix en couleur, lignes ferrées et vue satellite](docs/calques.jpg)
+![Prix des carburants, guidage et transports](docs/telephone.jpg)
 
 ## Ce qu'elle fait
 
@@ -15,7 +13,6 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Durée comparée en voiture, à vélo, à pied et en transports avant de partir. Chaque mode a ses propres chemins.
 - Guidage avec flèche, temps restant, distance, heure d'arrivée, vitesse, et annonces à l'avance.
 - Recalcul automatique si vous quittez l'itinéraire. Voix facultative, coupée par défaut.
-
 - Recherche sur la carte : résultats numérotés, et « Rechercher dans cette zone » quand vous la déplacez.
 
 **Voiture**
@@ -34,20 +31,6 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Compatible avec [fair-auto](https://github.com/YnosNava/fair-auto) et conçue pour Android Auto.
 
 ![Choix de l'itinéraire et approche d'une bifurcation](docs/voiture.jpg)
-
-## Installer
-
-Prenez l'APK de la dernière [version](https://github.com/YnosNava/Nova-Maps/releases). Android 10 ou plus, processeur ARM 64 bits.
-Ensuite, *Réglages → Général → Chercher une mise à jour*.
-
-## Publier une version
-
-Comme pour fair-auto :
-
-1. Une seule fois, dans *Settings → Secrets and variables → Actions*, ajoutez `KEYSTORE_BASE64`, `KEYSTORE_STORE_PASSWORD`, `KEYSTORE_KEY_PASSWORD` et `KEYSTORE_KEY_ALIAS`.
-2. Dans *Releases → Draft a new release*, créez une étiquette, par exemple `v0.1.0-alpha`, et publiez.
-
-GitHub compile, signe et joint l'APK. Sans ces secrets, l'APK est signé par une clé jetable : il s'installe, mais ne pourra pas être mis à jour sans désinstallation.
 
 ## Sources officielles (facultatif)
 
@@ -70,7 +53,6 @@ Où les obtenir :
 | --- | --- |
 | RATP, RER, Transilien, bus d'Île-de-France | [PRIM, Île-de-France Mobilités](https://prim.iledefrance-mobilites.fr) |
 | TGV, Intercités, TER | [API SNCF](https://numerique.sncf.com/startup/api/token-developpeur/) |
-
 
 ## Limites connues
 
