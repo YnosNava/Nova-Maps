@@ -92,18 +92,20 @@ object Repository {
         return withContext(Dispatchers.Default) { Valhalla.parseRoutes(body, mode).map { it.named(via.map { p -> p.name }) } }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
     }
 
-    suspend fun speedLimit(at: LatLon, heading: Double): Int = Valhalla.parseLimit(askValhalla("locate", Valhalla.locateBody(at, heading)))
+    suspend fun here(at: LatLon, heading: Double): Valhalla.Here = Valhalla.parseHere(askValhalla("locate", Valhalla.locateBody(at, heading)))
 
-    // --- Zones de danger ---
+    // --- Zones radar ---
 
     @Volatile private var radarCache: List<Radar>? = null
     private val radarLock = Mutex()
 
     suspend fun radars(): List<Radar> = radarCache ?: radarLock.withLock {
         radarCache?.let { return@withLock it }
-        val f = File(files, "radars.csv")
-        val stale = !f.exists() || System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(30)
-        if (stale) attempt { call(Radars.URL, charset = Charsets.ISO_8859_1) }.onSuccess { if (Radars.parse(it).size > 1000) f.writeText(it) }
+        // L'ancienne liste ne connaissait ni le sens ni la route.
+        File(files, "radars.csv").delete()
+        val f = File(files, "radars.json")
+        val stale = !f.exists() || System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(15)
+        if (stale) attempt { call(Radars.URL) }.onSuccess { if (Radars.parse(it).size > 1000) f.writeText(it) }
         val list = withContext(Dispatchers.Default) { if (f.exists()) Radars.parse(f.readText()) else emptyList() }
         if (list.isNotEmpty()) radarCache = list
         list

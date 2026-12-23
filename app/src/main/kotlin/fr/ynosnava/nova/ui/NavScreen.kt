@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,7 +39,7 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
         val sign = g?.next?.sign
         if (s.route.mode == TravelMode.CAR && g != null) {
             if (sign != null && g.nextDistance < (if (limit >= 90) 2000 else 500)) { Spacer(Modifier.height(8.dp)); RoadSign(sign) }
-            g.hazard?.let { Spacer(Modifier.height(8.dp)); DangerStrip(it) }
+            g.hazard?.let { Spacer(Modifier.height(8.dp)); RadarStrip(it) }
             g.nextToll?.takeIf { it < 3000 }?.let { Spacer(Modifier.height(8.dp)); Strip("Péage", formatDistance(it), Color.White) }
         }
         Spacer(Modifier.weight(1f))
@@ -118,7 +120,11 @@ fun RoadSign(sign: Sign) {
 }
 
 @Composable
-fun DangerStrip(distance: Double) = Strip("Zone de danger", if (distance > 0) formatDistance(distance) else "Restez vigilant", Nova.Warn)
+fun RadarStrip(distance: Double) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, Color(Icons.POLICE_LIGHT).copy(alpha = .8f), Nova.Button).padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).semantics(mergeDescendants = true) { contentDescription = "Zone radar" }, verticalAlignment = Alignment.CenterVertically) {
+    val size = with(LocalDensity.current) { 30.dp.roundToPx() }
+    Image(remember(size) { Icons.radar(size).asImageBitmap() }, null, Modifier.size(30.dp))
+    Spacer(Modifier.width(10.dp)); Mono(if (distance > 0) formatDistance(distance) else "En cours", size = 15.sp)
+}
 
 @Composable
 private fun Strip(label: String, value: String, color: Color) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, color.copy(alpha = .7f), Nova.Button).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {

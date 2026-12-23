@@ -142,19 +142,47 @@ class CoreTest {
         assertTrue(n.update(fix(700.0).copy(bearing = 180.0)).offRoute)
     }
 
-    @Test fun `les radars deviennent des zones qui ne trahissent pas leur centre`() {
-        val csv = "Numéro de radar;Type de radar;Date de mise en service;VMA ;Latitude; Longitude\r\n" +
-            "12001;ETD;31/10/2011 00:00;130;+${route.path.pointAt(2000.0).lat};+${route.path.pointAt(2000.0).lon}\r\nFE1;ETFR;x;NA;+43.3;-0.5\r\nx;y\r\n"
-        val radars = Radars.parse(csv)
-        assertEquals(2, radars.size); assertEquals(-0.5, radars[1].at.lon, 1e-9); assertEquals(0, radars[1].limit)
-        val h = Radars.along(route, radars).single()
-        assertTrue(2000.0 in h.start..h.end)
-        val z = Radars.zone(radars[0])
-        assertTrue(distance(z.center, radars[0].at) < z.radius)
+    /** Une autoroute vers le nord, puis une bretelle à droite à 3 km, vers une départementale. */
+    private fun trip(vararg turns: Triple<Double, Double, String>): Route {
+        var p = origin; val pts = arrayListOf(p); val steps = ArrayList<Step>(); var along = 0.0
+        for ((cap, m, ref) in turns) { steps += Step(Turn.STRAIGHT, null, "x", "", ref, null, along, m, m / 20); repeat((m / 50).toInt()) { p = offset(p, 50.0, cap); pts += p }; along += m }
+        return Route(TravelMode.CAR, Path(pts), steps, along / 20, IntArray(pts.size - 1) { 130 }, emptyList(), emptyList(), false, false, false)
+    }
+    private fun radar(from: Double, to: Double, side: Double = 0.0, section: Boolean = false, roads: List<String> = listOf("A 6")): Radar {
+        fun at(m: Double) = offset(offset(origin, m, 0.0), side, 90.0)
+        return Radar("o1", section, 130, at((from + to) / 2), at(from), at(to), bearing(at(from), at(to)), roads)
+    }
+
+    @Test fun `un radar ne compte que sur ma route et dans mon sens`() {
+        val straight = trip(Triple(0.0, 10_000.0, "A 6")); val leaving = trip(Triple(0.0, 3000.0, "A 6"), Triple(50.0, 400.0, ""), Triple(80.0, 6000.0, "D 7"))
+        val z = Radars.along(straight, listOf(radar(4900.0, 5100.0))).single()
+        assertEquals(4000.0, z.end - z.start, 1.0); assertTrue(5000.0 in z.start..z.end); assertTrue(kotlin.math.abs((z.start + z.end) / 2 - 5000) > 20)
+        // Le tronçon d'en face, à vingt mètres : rien. Même posé sur mon tracé, son sens l'écarte.
+        assertTrue(Radars.along(straight, listOf(radar(8000.0, 4000.0, -20.0, true), radar(8000.0, 4000.0, 0.0, true))).isEmpty())
+        // Je sors avant le radar : rien, ni sur l'autoroute, ni sur la départementale.
+        assertTrue(Radars.along(leaving, listOf(radar(2950.0, 3600.0), radar(3500.0, 3600.0))).isEmpty())
+        // Je le croise puis je sors : la zone s'arrête à la bretelle.
+        assertEquals(3000.0, Radars.along(leaving, listOf(radar(2700.0, 2800.0))).single().end, 1.0)
+        // Un tronçon à mon sens couvre tout son parcours.
+        val t = Radars.along(straight, listOf(radar(2000.0, 8000.0, 0.0, true))).single(); assertEquals(1700.0, t.start, 2.0); assertEquals(8200.0, t.end, 2.0)
+    }
+
+    @Test fun `la zone s'annonce, se traverse et s'oublie`() {
         val g = Navigator(route, listOf(Hazard(600.0, 1500.0)))
-        assertEquals(100.0, g.update(fix(500.0)).hazard!!, 5.0)
-        assertEquals(0.0, g.update(fix(700.0)).hazard!!, 0.0)
-        assertNull(g.update(fix(1600.0)).hazard)
+        assertEquals(100.0, g.update(fix(500.0)).hazard!!, 5.0); assertEquals(0.0, g.update(fix(700.0)).hazard!!, 0.0); assertNull(g.update(fix(1600.0)).hazard)
+    }
+
+    @Test fun `sans itineraire, seule ma route compte`() {
+        val r = listOf(radar(4900.0, 5100.0)); val here = offset(origin, 5000.0, 0.0)
+        assertTrue(Radars.around(offset(origin, 4700.0, 0.0), 0.0, listOf("A 6", "E 15"), r)); assertFalse(Radars.around(offset(origin, 4700.0, 0.0), 180.0, listOf("A 6"), r))
+        assertFalse(Radars.around(offset(here, 300.0, 90.0), 0.0, listOf("D 7"), r)); assertFalse(Radars.around(offset(origin, 500.0, 0.0), 0.0, listOf("A 6"), r))
+        val t = listOf(radar(2000.0, 8000.0, 0.0, true)); assertTrue(Radars.around(offset(origin, 3000.0, 0.0), 5.0, listOf("A 6"), t)); assertFalse(Radars.around(offset(origin, 3000.0, 0.0), 5.0, listOf("D 7"), t))
+    }
+
+    @Test fun `la liste des radars se lit`() {
+        val l = Radars.parse("""{"date":"x","radars":[["o12","t",110,[48.1,2.1],[48.0,2.0],[48.2,2.2],42,["A 6","E 15"]],["51256","v",50,[47.7,6.8],null,null,null,[]]]}""")
+        assertEquals(2, l.size); assertTrue(l[0].section); assertEquals(LatLon(48.2, 2.2), l[0].to); assertEquals(42.0, l[0].heading!!, 0.0); assertEquals(listOf("A 6", "E 15"), l[0].roads); assertNull(l[1].heading); assertNull(l[1].from)
+        val here = Valhalla.parseHere("""[{"edges":[{"distance":4.2,"edge_info":{"names":["A 6","E 15"],"speed_limit":130}},{"distance":1.1,"edge_info":{"names":["D 7"],"speed_limit":80}}]}]"""); assertEquals(80, here.limit); assertEquals(listOf("D 7"), here.roads)
     }
 
     @Test fun `requete Valhalla`() {

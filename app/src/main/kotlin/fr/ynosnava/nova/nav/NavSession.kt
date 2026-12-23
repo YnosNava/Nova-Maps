@@ -28,7 +28,7 @@ data class NavState(
     val stops: List<Place> = emptyList(),
 )
 
-/** Rouler sans itinéraire : la limitation et les zones de danger, comme en trajet. */
+/** Rouler sans itinéraire : la limitation et les zones radar, comme en trajet. */
 data class FreeDrive(val limit: Int = 0, val inZone: Boolean = false, val speed: Double = 0.0)
 
 /** Le trajet en cours. Unique : le téléphone et la voiture montrent la même chose. */
@@ -174,10 +174,10 @@ object NavSession {
             limitAsked = fix.at to now
             limitHeading = heading
             limitJob = scope.launch {
-                Repository.attempt { Repository.speedLimit(fix.at, heading) }.onSuccess { free.value = free.value.copy(limit = it) }
+                val here = Repository.attempt { Repository.here(fix.at, heading) }.getOrNull()
                 val radars = Repository.attempt { Repository.radars() }.getOrNull().orEmpty()
-                val near = radars.filter { abs(it.at.lat - fix.at.lat) < 0.05 && abs(it.at.lon - fix.at.lon) < 0.07 }
-                free.value = free.value.copy(inZone = near.map(Radars::zone).any { distance(it.center, fix.at) < it.radius })
+                // Sans savoir sur quelle route on roule, mieux vaut se taire que d'alerter à tort.
+                free.value = free.value.copy(limit = here?.limit ?: free.value.limit, inZone = here != null && Radars.around(fix.at, heading, here.roads, radars))
                 delay(10)
             }
         }

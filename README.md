@@ -19,7 +19,8 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 
 **Voiture**
 - Limitation au-dessus de la vitesse, voies à suivre, panneaux de sortie avec leurs directions.
-- Péages, zones de danger, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
+- **Zones radar**, en bleu sur le tracé : seulement sur votre route et dans votre sens.
+- Péages, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
 - **Calques** : plan ou vue satellite, avec ou sans carburants, avec ou sans les lignes de métro, RER, Transilien et tramway.
 - Éviter les péages, les autoroutes ou les ferries.
 
@@ -62,7 +63,7 @@ Où les obtenir :
 - Pas de trafic routier en direct, ni bouchons, ni travaux, ni radars mobiles : aucune source ouverte ne les donne. Les durées en voiture supposent une route dégagée.
 - Une connexion est nécessaire pour calculer ou recalculer un trajet.
 - Voies, limitations et panneaux viennent d'OpenStreetMap. Ils manquent là où personne ne les a saisis. En cas de doute, le panneau du bord de route a raison.
-- **Radars** : l'article R413-15 du Code de la route interdit d'indiquer leur position. L'appli signale donc des *zones de danger* de 300 m, 2 km ou 4 km, d'après la liste officielle des radars fixes.
+- **Radars** : l'article R413-15 du Code de la route interdit d'indiquer leur position. L'appli signale donc des *zones* de 300 m, 2 km ou 4 km, jamais un point. La liste officielle ne donne ni la route ni le sens : ils viennent d'OpenStreetMap. Quand le sens manque, la zone est signalée dans les deux.
 
 ## D'où viennent les données
 
@@ -75,7 +76,7 @@ Où les obtenir :
 | Recherche | [Photon](https://photon.komoot.io), Base Adresse Nationale |
 | Transports | [Transitous](https://transitous.org/sources/), Île-de-France Mobilités, SNCF |
 | Carburants | [data.economie.gouv.fr](https://data.economie.gouv.fr) |
-| Radars fixes | [data.gouv.fr](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france/) |
+| Radars fixes | [data.gouv.fr](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france/), sens et routes d'OpenStreetMap. Liste refaite à la main : *Actions → Radars → Run workflow* |
 
 Ces services voient les positions nécessaires à leurs réponses. Valhalla, Photon et Transitous sont tenus par des bénévoles ou offerts à la communauté : cette appli est faite pour un usage personnel, pas pour une diffusion massive.
 

@@ -131,7 +131,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 // La carte met l'image à l'échelle de sa densité : celle de cet écran-ci, pas du téléphone.
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
                 image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
-                image("toll", Icons.toll(px(30))); image("danger", Icons.danger(px(34))); image("stop", Icons.stop(px(14)))
+                image("toll", Icons.toll(px(30))); image("radar", Icons.radar(px(34))); image("stop", Icons.stop(px(14)))
                 for (l in PriceLevel.entries) {
                     // Le trait épais désigne la station la moins chère à l'écran.
                     image("bubble-$l", Icons.speech(d, tint(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, tint(l), tintBack(l), 3f))
@@ -161,7 +161,9 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         below(lineLayer("alt-line", "alt", 0xFF2450D8.toInt(), 3f, 7f, 18f))
         below(lineLayer("route-casing", "route", 0xFF06404B.toInt(), 5f, 11f, 26f))
         below(lineLayer("route-line", "route", Icons.SIGNAL, 3.4f, 8f, 20f))
-        below(lineLayer("zone-line", "zones", Icons.WARN, 3.4f, 8f, 20f))
+        // Bleu de police bordé de blanc : lisible sur le bleu clair du tracé.
+        below(lineLayer("zone-casing", "zones", Color.WHITE, 4.6f, 10f, 23f))
+        below(lineLayer("zone-line", "zones", Icons.POLICE, 3.2f, 7.4f, 18f))
         below(LineLayer("legs-casing", "legs").withProperties(lineColor(Icons.VOID), lineWidth(width(4f, 9f, 16f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
         below(LineLayer("legs-ride", "legs").withProperties(lineColor(get("color")), lineWidth(width(3f, 6f, 11f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
         below(LineLayer("legs-street", "legs").withProperties(lineColor(get("color")), lineWidth(width(2f, 4.5f, 8f)), lineDasharray(arrayOf(0.6f, 1.4f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(eq(get("street"), literal(true))))
@@ -281,7 +283,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         if (r != null) {
             own += Marker(r.path.points.last(), "pin")
             r.tolls.forEach { own += Marker(r.path.pointAt(it), "toll") }
-            hazards.forEach { own += Marker(r.path.pointAt(it.start), "danger") }
+            hazards.forEach { own += Marker(r.path.pointAt(it.start), "radar") }
             r.stops.forEachIndexed { i, at -> own += Marker(r.path.pointAt(at), "place", "${i + 1}") }
         }
         journey?.let { j ->

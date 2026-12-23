@@ -21,6 +21,9 @@ object Icons {
     const val SIGNAL = 0xFF22D3EE.toInt()
     const val ONLINE = 0xFF4ADE80.toInt()
     const val OFFLINE = 0xFFFB7185.toInt()
+    /** Le bleu des gyrophares : les zones radar. */
+    const val POLICE = 0xFF1746C8.toInt()
+    const val POLICE_LIGHT = 0xFF7DA2FF.toInt()
     const val WARN = 0xFFF5B544.toInt()
     const val TEXT = 0xFFEEF0F6.toInt()
     const val DIM = 0xFF4B4F63.toInt()
@@ -70,12 +73,14 @@ object Icons {
         drawText("€", 24f, 24f - (p.ascent() + p.descent()) / 2, p)
     }
 
-    /** Zone de danger : un triangle, jamais la position d'un radar. */
-    fun danger(size: Int): Bitmap = draw(size, size) {
+    /** Zone radar : un appareil sur son mât et son faisceau. Il marque l'entrée de la zone, jamais le radar. */
+    fun radar(size: Int): Bitmap = draw(size, size) {
         scale(size / 48f, size / 48f)
-        tile(WARN)
-        drawPath(Path().apply { moveTo(24f, 13f); lineTo(35f, 33f); lineTo(13f, 33f); close() }, stroke(WARN, 2.8f))
-        drawLine(24f, 20.5f, 24f, 25.5f, stroke(WARN, 2.6f)); drawCircle(24f, 29.6f, 1.6f, fill(WARN))
+        val r = RectF(3f, 3f, 45f, 45f)
+        drawRoundRect(r, 11f, 11f, fill(POLICE)); drawRoundRect(r, 11f, 11f, stroke(Color.WHITE, 2f))
+        drawRoundRect(RectF(10f, 14f, 25f, 25f), 3f, 3f, fill(Color.WHITE)); drawCircle(19.5f, 19.5f, 3.1f, fill(POLICE))
+        drawLine(15.5f, 25f, 15.5f, 36.5f, stroke(Color.WHITE, 2.8f)); drawLine(11f, 36.5f, 20f, 36.5f, stroke(Color.WHITE, 2.8f))
+        for (k in listOf(6.5f, 12f)) drawArc(RectF(25f - k, 19.5f - k, 25f + k, 19.5f + k), -38f, 76f, false, stroke(Color.WHITE, 2.6f))
     }
 
     /** Une étiquette dont seul le centre s'étire : les coins restent nets quelle que soit la longueur du texte. */

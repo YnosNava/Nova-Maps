@@ -204,7 +204,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
                 Body("Nouvelle version ${n.release.tag.removePrefix("v")}", Modifier.weight(1f), weight = FontWeight.Medium, lines = 1); Mono("Voir", color = Nova.Signal, size = 14.sp)
             }
         }
-        if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); DangerStrip(0.0) }
+        if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); RadarStrip(0.0) }
         Spacer(Modifier.height(10.dp))
         Box(Modifier.align(Alignment.End)) { compass() }
         Spacer(Modifier.weight(1f))

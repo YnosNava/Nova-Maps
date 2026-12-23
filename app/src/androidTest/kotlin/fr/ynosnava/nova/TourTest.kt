@@ -112,7 +112,7 @@ class TourTest {
             drive(f, mark - 100, mark + 60, 10.0); assertTrue("étape atteinte", NavSession.state.value!!.stops.isEmpty() && !NavSession.state.value!!.guidance!!.arrived)
             ui { NavSession.stop(); LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())); vm.clearStops(); vm.refresh() }; until("itinéraire direct") { !vm.routes.value.isNullOrEmpty() }
             ui { vm.start() }
-            until("zones de danger", 60) { NavSession.state.value?.hazards?.isNotEmpty() == true }
+            until("zones radar", 60) { NavSession.state.value?.hazards?.isNotEmpty() == true }
             val r = NavSession.state.value!!.route
             drive(r, 0.0, 60.0, 8.0); Thread.sleep(3000); shot("04-guidage-ville")
             // Les autres itinéraires, sans quitter le guidage.

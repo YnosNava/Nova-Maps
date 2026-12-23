@@ -1,0 +1,18 @@
+# Refait donnees/radars.json. À lancer à la main, une ou deux fois par an ou quand la liste officielle change.
+name: Radars
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  radars:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q osmium-tool
+      - run: python3 outils/radars.py
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add donnees/radars.json
+          git diff --cached --quiet || { git commit -m "Radars : liste refaite" && git push; }

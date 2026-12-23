@@ -152,7 +152,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     }
 }
 
-/** Ce que l'hôte ne sait pas montrer : limitation, vitesse, panneau de direction, zone de danger, péage. */
+/** Ce que l'hôte ne sait pas montrer : limitation, vitesse, panneau de direction, zone radar, péage. */
 @SuppressLint("ViewConstructor")
 private class Hud(context: Context) : View(context) {
     var area: Rect? = null
@@ -168,7 +168,7 @@ private class Hud(context: Context) : View(context) {
 
     fun set(speed: Double, limit: Int, hazard: Double?, sign: Sign?, toll: Double?) {
         val k = (speed * 3.6).roundToInt()
-        val h = hazard?.let { if (it > 0) "Zone de danger · ${formatDistance(it)}" else "Zone de danger" }
+        val h = hazard?.let { if (it > 0) formatDistance(it) else "En cours" }
         val t = toll?.let { "Péage · ${formatDistance(it)}" }
         if (k == kmh && limit == this.limit && h == this.hazard && sign == this.sign && t == this.toll) return
         kmh = k; this.limit = limit; this.hazard = h; this.sign = sign; this.toll = t
@@ -202,8 +202,19 @@ private class Hud(context: Context) : View(context) {
         // Sous la barre de boutons de l'hôte, à droite : panneau, danger, péage.
         var top = a.top + 76 * dp
         sign?.let { top = panel(canvas, it, right, top) + 8 * dp }
-        hazard?.let { top = strip(canvas, it, Icons.WARN, right, top) + 8 * dp }
+        hazard?.let { top = radar(canvas, it, right, top) + 8 * dp }
         toll?.let { strip(canvas, it, Icons.TEXT, right, top) }
+    }
+
+    private val logo by lazy { Icons.radar((26 * dp).toInt()) }
+    private fun radar(c: Canvas, s: String, right: Float, top: Float): Float {
+        text(15f, Icons.TEXT, mono)
+        val w = ink.measureText(s) + 52 * dp
+        val b = RectF(right - w, top, right, top + 36 * dp)
+        c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(Icons.POLICE_LIGHT, 1.2f))
+        c.drawBitmap(logo, b.left + 6 * dp, b.centerY() - 13 * dp, null)
+        text(15f, Icons.TEXT, mono, Paint.Align.RIGHT); c.drawText(s, right - 12 * dp, baseline(b.centerY()), ink)
+        return b.bottom
     }
 
     private fun strip(c: Canvas, s: String, color: Int, right: Float, top: Float): Float {

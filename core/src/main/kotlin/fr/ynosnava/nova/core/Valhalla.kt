@@ -58,12 +58,14 @@ object Valhalla {
         put("verbose", true)
     }.toString()
 
-    /** Limitation de la route la plus proche, 0 si inconnue. */
-    fun parseLimit(body: String): Int {
+    /** La route sous les roues : sa limitation, 0 si inconnue, et ses noms. */
+    data class Here(val limit: Int, val roads: List<String>)
+
+    fun parseHere(body: String): Here {
         val first = (json.parseToJsonElement(body) as? kotlinx.serialization.json.JsonArray)?.firstOrNull()
-        val edge = first.arr("edges").minByOrNull { it.num("distance") ?: 1e9 } ?: return 0
-        if ((edge.num("distance") ?: 1e9) > 30) return 0
-        return edge.obj("edge_info").num("speed_limit")?.toInt()?.takeIf { it in 5..130 } ?: 0
+        val edge = first.arr("edges").minByOrNull { it.num("distance") ?: 1e9 }?.takeIf { (it.num("distance") ?: 1e9) <= 30 } ?: return Here(0, emptyList())
+        val info = edge.obj("edge_info")
+        return Here(info.num("speed_limit")?.toInt()?.takeIf { it in 5..130 } ?: 0, info.arr("names").mapNotNull { (it as? kotlinx.serialization.json.JsonPrimitive)?.content })
     }
 
     fun parseRoutes(body: String, mode: TravelMode): List<Route> = parse(body).arr("routes").mapNotNull { parseRoute(it, mode) }

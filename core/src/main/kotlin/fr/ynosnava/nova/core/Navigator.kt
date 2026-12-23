@@ -19,7 +19,7 @@ data class Guidance(
     val limit: Int,
     val road: String,
     val nextToll: Double?,
-    /** Distance jusqu'à la zone de danger ; 0 = on y est ; null = rien en vue. */
+    /** Distance jusqu'à la zone radar ; 0 = on y est ; null = rien en vue. */
     val hazard: Double?,
     val offRoute: Boolean,
     val arrived: Boolean,
@@ -105,7 +105,7 @@ class Navigator(val route: Route, val hazards: List<Hazard> = emptyList()) {
         if (arrived) return "Vous êtes arrivé.".takeIf { said.add("arrivée") }
         if (hazard != null) {
             val zone = hazards.indexOfFirst { along <= it.end }
-            if (hazard < 500 && said.add("zone$zone")) return "Zone de danger. Restez vigilant."
+            if (hazard < 500 && said.add("zone$zone")) return "Zone radar."
         }
         if (next == null) return null
         val levels = warnings(limit)
