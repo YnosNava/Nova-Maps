@@ -28,20 +28,23 @@ data class Station(
     val prices: Map<Fuel, Double>,
     /** Le jour où chaque prix a été déclaré, AAAA-MM-JJ. */
     val updated: Map<Fuel, String> = emptyMap(),
+    /** Vendus ici, mais la cuve est déclarée vide. L'État retire alors le prix. */
     val out: Set<Fuel> = emptySet(),
+    /** Le jour où la rupture a commencé, AAAA-MM-JJ. */
+    val outSince: Map<Fuel, String> = emptyMap(),
 ) {
     fun price(f: Fuel): String? = prices[f]?.let { String.format(Locale.FRANCE, "%.3f", it) }
 }
 
-/** Ce que la carte montre d'une station : un seul carburant, le premier voulu qu'elle vend. */
-data class FuelPin(val station: Station, val fuel: Fuel, val price: Double, val label: String, val cheapest: Boolean)
+/** Ce que la carte montre d'une station : un seul carburant, le premier voulu qu'elle vend. [price] est null en cas de rupture. */
+data class FuelPin(val station: Station, val fuel: Fuel, val price: Double?, val label: String, val cheapest: Boolean)
 
 /** Prix à la pompe, publiés par l'État (data.economie.gouv.fr). */
 object Fuels {
     private const val URL = "https://data.economie.gouv.fr/api/explore/v2.1/catalog/datasets/prix-des-carburants-en-france-flux-instantane-v2/exports/json"
 
     /** Toute la France d'un coup : on voit les prix de loin, sans rien redemander à chaque geste. */
-    val url: String = "$URL?select=" + URLEncoder.encode("id,adresse,ville,geom,carburants_rupture_temporaire," + Fuel.entries.joinToString(",") { "${it.field}_prix,${it.field}_maj" }, "UTF-8")
+    val url: String = "$URL?select=" + URLEncoder.encode("id,adresse,ville,geom,carburants_rupture_temporaire," + Fuel.entries.joinToString(",") { "${it.field}_prix,${it.field}_maj,${it.field}_rupture_debut" }, "UTF-8")
 
     fun stations(body: String): List<Station> = (json.parseToJsonElement(body) as? JsonArray).orEmpty().mapNotNull { r ->
         val g = r.obj("geom") ?: return@mapNotNull null
@@ -52,6 +55,7 @@ object Fuels {
             Fuel.entries.mapNotNull { f -> r.num("${f.field}_prix")?.let { f to it } }.toMap(),
             Fuel.entries.mapNotNull { f -> r.str("${f.field}_maj")?.take(10)?.let { f to it } }.toMap(),
             Fuel.entries.filter { it.official in out.split(';', ',').map(String::trim) }.toSet(),
+            Fuel.entries.mapNotNull { f -> r.str("${f.field}_rupture_debut")?.take(10)?.let { f to it } }.toMap(),
         )
     }
 
@@ -61,14 +65,16 @@ object Fuels {
     /** Les stations de la zone [south]–[north], la moins chère de chaque carburant mise en avant. */
     fun pins(stations: List<Station>, wanted: Set<Fuel>, south: LatLon, north: LatLon, today: LocalDate = LocalDate.now()): List<FuelPin> {
         val fuels = order.filter { it in wanted }
+        // Une cuve vide depuis plus d'un an ne sera sans doute jamais remplie.
+        val gone = today.minusYears(1).toString()
         val seen = stations.filter { it.at.lat in south.lat..north.lat && it.at.lon in south.lon..north.lon }
-            .mapNotNull { s -> fuels.firstOrNull { it in s.prices }?.let { s to it } }
+            .mapNotNull { s -> fuels.firstOrNull { it in s.prices || it in s.out && (s.outSince[it] ?: "9") >= gone }?.let { s to it } }
         // Un prix d'il y a plus d'un mois peut être oublié : il s'affiche, mais ne gagne jamais.
         val fresh = today.minusDays(31).toString()
-        val best = seen.filter { (s, f) -> (s.updated[f] ?: "") >= fresh }.groupBy({ it.second }, { it.first.prices.getValue(it.second) }).mapValues { it.value.min() }
+        val best = seen.filter { (s, f) -> f in s.prices && (s.updated[f] ?: "") >= fresh }.groupBy({ it.second }, { it.first.prices.getValue(it.second) }).mapValues { it.value.min() }
         return seen.map { (s, f) ->
-            val p = s.prices.getValue(f)
-            FuelPin(s, f, p, s.price(f) ?: "", p == best[f] && (s.updated[f] ?: "") >= fresh)
+            val p = s.prices[f]
+            FuelPin(s, f, p, s.price(f) ?: "Rupture", p != null && p == best[f] && (s.updated[f] ?: "") >= fresh)
         }
     }
 }

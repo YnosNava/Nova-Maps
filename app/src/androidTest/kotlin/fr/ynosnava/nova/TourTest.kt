@@ -8,6 +8,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Repository
 import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.data.Theme
 import fr.ynosnava.nova.map.NovaMapDebug
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.nav.NavSession
@@ -59,8 +60,10 @@ class TourTest {
             val map = NovaMapDebug.last!!
             fun bearing() = map.map!!.cameraPosition.bearing
             ui { map.follow(true) }; Thread.sleep(1500)
-            ui { map.follow(false); map.map!!.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(60.0)) }; Thread.sleep(800); shot("01k-boussole-travers")
-            ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1 && !map.headingUp) }
+            ui { map.follow(false); map.map!!.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.newLatLngZoom(org.maplibre.android.geometry.LatLng(48.70, 2.10), 12.0)); map.map!!.moveCamera(org.maplibre.android.camera.CameraUpdateFactory.bearingTo(60.0)) }; Thread.sleep(800); shot("01k-boussole-travers")
+            ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1 && !map.headingUp && !map.following)
+                val c = map.map!!.cameraPosition.target!!; assertTrue("la carte n'a pas bougé : $c", distance(LatLon(c.latitude, c.longitude), LatLon(48.70, 2.10)) < 20) }
+            ui { map.toggleOrientation() }; Thread.sleep(700); ui { assertTrue("au loin, toujours le nord", !map.headingUp && !map.following); map.follow(true) }; Thread.sleep(1200)
             ui { map.toggleOrientation(); map.setHeading(120.0) }; Thread.sleep(1500)
             ui { map.setHeading(120.0); assertTrue("orientée : ${bearing()}", map.headingUp && map.following && kotlin.math.abs(Compass.turn(120.0, bearing())) < 1) }
             Thread.sleep(1500); shot("01l-boussole-orientee"); ui { android.util.Log.i("Nova", "boussole : ${bearing()}") }
@@ -127,6 +130,8 @@ class TourTest {
             drive(r, lane - 420, lane - 300, 25.0); Thread.sleep(6000); shot("05-voies")
             val t = r.tolls.first(); drive(r, t - 1300, t - 1200, 33.0); Thread.sleep(6000); shot("06-peage")
             val h = NavSession.state.value!!.hazards.first { it.start > 3000 }; drive(r, h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("07-zone")
+            for (l in Look.entries) for (t in listOf(Theme.NIGHT, Theme.DAY)) { ui { Settings.update { it.copy(look = l, theme = t) } }; Thread.sleep(6000); shot("40-trajet-$l-$t") }
+            ui { Settings.update { it.copy(look = Look.NOVA, theme = Theme.NIGHT) } }
             assertTrue(NavSession.state.value!!.guidance!!.hazard != null)
             // Un écart : l'itinéraire doit se recalculer seul.
             val side = offset(r.path.pointAt(h.start), 400.0, r.path.bearingAt(h.start) + 90)
@@ -155,6 +160,23 @@ class TourTest {
             ui { vm.openTrip(vm.departures.value!!.first()) }
             until("arrêts de la ligne") { vm.trip.value != null }; Thread.sleep(1000); shot("13-ligne")
             ui { vm.home(); vm.open(Screen.TRAFFIC) }; Thread.sleep(1500); shot("14-trafic")
+            // Une image importée, deux fois plus haute que large, à moitié transparente, avec des marges vides.
+            val art = android.graphics.Bitmap.createBitmap(1200, 1600, android.graphics.Bitmap.Config.ARGB_8888).also { b -> android.graphics.Canvas(b).apply {
+                val p = android.graphics.Paint().apply { color = 0xFFE5484D.toInt() }; drawRoundRect(400f, 300f, 900f, 1300f, 200f, 200f, p); p.color = 0x80FFFFFF.toInt(); drawRect(480f, 500f, 820f, 720f, p) } }
+            val png = java.io.File(act.cacheDir, "essai.png").also { f -> f.outputStream().use { art.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
+            val version = fr.ynosnava.nova.map.Cursor.import(act, android.net.Uri.fromFile(png))
+            val got = fr.ynosnava.nova.map.Cursor(image = version).arrow(act, 100)
+            assertTrue("proportions ${got.width}×${got.height}", got.height == 100 && got.width == 50 && android.graphics.Color.alpha(got.getPixel(0, 0)) < 40 && android.graphics.Color.alpha(got.getPixel(25, 60)) == 255)
+            ui { vm.settings(fr.ynosnava.nova.ui.Tab.LOOK) }; Thread.sleep(1500); shot("45-apparence")
+            ui { Settings.update { it.copy(arrowImage = version, arrowColor = 0xFFF062A8.toInt()) } }; Thread.sleep(1500); shot("46-apparence-image")
+            for (l in Look.entries.drop(1)) for (t in listOf(Theme.NIGHT, Theme.DAY)) {
+                ui { vm.home(); Settings.update { it.copy(look = l, theme = t) }; NovaMapDebug.last?.center(paris, 11.5) }; Thread.sleep(6000); shot("41-accueil-$l-$t")
+                ui { vm.settings(fr.ynosnava.nova.ui.Tab.LOOK) }; Thread.sleep(1500); shot("42-reglages-$l-$t")
+            }
+            val dry = vm.stations.first { Fuel.GPL in it.out && Fuel.E10 in it.prices }
+            ui { vm.home(); vm.station = dry }; Thread.sleep(1500); shot("43-rupture"); ui { vm.station = null }
+            ui { Settings.init(act) }; assertTrue("thème gardé", Settings.now.arrowImage == version && Settings.now.arrowColor == 0xFFF062A8.toInt() && Settings.now.look == Look.PAPIER && Settings.now.theme == Theme.DAY)
+            ui { Settings.update { it.copy(look = Look.NOVA, theme = Theme.NIGHT) } }
             for (t in fr.ynosnava.nova.ui.Tab.entries) { ui { vm.home(); if (t.name == "TRANSIT") Settings.update { it.copy(swaps = SwapRules(mapOf(LegKind.BUS to LegKind.BIKE), 0, 60)) }; vm.settings(t) }; Thread.sleep(1500); shot("15-reglages-${t.name}") }
             // Un trajet de banlieue où le bus est de rigueur : il doit devenir un vélo.
             ui { vm.home(); vm.pickMode(TravelMode.TRANSIT); Settings.update { it.copy(mode = TravelMode.TRANSIT) }; vm.go(Place("Rungis", "94150", LatLon(48.7480, 2.3520))) }

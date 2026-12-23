@@ -11,31 +11,16 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
-/** La carte aux couleurs de YnosNava, dessinée sur les tuiles libres d'OpenFreeMap. */
+/** La carte aux couleurs du thème, dessinée sur les tuiles libres d'OpenFreeMap. */
 object MapStyle {
-    private class Palette(
-        val land: String, val park: String, val built: String, val water: String, val building: String,
-        val casing: String, val minor: String, val secondary: String, val primary: String, val motorway: String,
-        val path: String, val rail: String, val text: String, val muted: String, val halo: String, val waterText: String, val border: String,
-    )
-
-    private val NIGHT = Palette(
-        land = "#0d0f17", park = "#0f1b1a", built = "#10131d", water = "#0a2230", building = "#161a27",
-        casing = "#07080d", minor = "#262b3c", secondary = "#343b52", primary = "#46506e", motorway = "#5f6d95",
-        path = "#2f3a4a", rail = "#2a2f42", text = "#eef0f6", muted = "#a3a8bf", halo = "#090a10", waterText = "#4f9fb8", border = "#454863",
-    )
-    private val DAY = Palette(
-        land = "#f3f5f8", park = "#d9ecdc", built = "#eceff4", water = "#a9d8e8", building = "#e0e4ec",
-        casing = "#c3c9d6", minor = "#ffffff", secondary = "#ffffff", primary = "#fdeeb8", motorway = "#f9c66b",
-        path = "#c2cad6", rail = "#c8cdd8", text = "#12141f", muted = "#4b5066", halo = "#ffffff", waterText = "#1f6f87", border = "#9aa0b5",
-    )
-
     /** Photos aériennes de l'IGN, libres et sans clé. Elles couvrent la France. */
     private const val PHOTO = "https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}"
 
-    fun json(night: Boolean, satellite: Boolean = false): String {
+    private fun css(color: Int) = "#%06x".format(color and 0xFFFFFF)
+
+    fun json(skin: Skin, satellite: Boolean = false): String {
         // Sur une photo, seuls des noms clairs au contour sombre se lisent partout.
-        val c = if (night || satellite) NIGHT else DAY
+        val c = if (satellite) Skin.of(Look.NOVA, true).map else skin.map
         return buildJsonObject {
             put("version", 8)
             put("name", "nova")
@@ -68,7 +53,7 @@ object MapStyle {
                     road("minor", c.casing, c.minor, listOf("minor", "service"), zoom(12 to 0.4, 14 to 2.2, 18 to 16.0), 12.0)
                     road("tertiary", c.casing, c.secondary, listOf("tertiary", "secondary"), zoom(8 to 0.4, 12 to 1.8, 14 to 4.0, 18 to 22.0), 8.0)
                     road("primary", c.casing, c.primary, listOf("primary", "trunk"), zoom(6 to 0.4, 10 to 1.8, 14 to 5.5, 18 to 26.0), 6.0)
-                    road("motorway", c.casing, c.motorway, listOf("motorway"), zoom(5 to 0.6, 10 to 2.6, 14 to 7.0, 18 to 30.0), 5.0)
+                    road("motorway", c.casing, c.motorwayRoad, listOf("motorway"), zoom(5 to 0.6, 10 to 2.6, 14 to 7.0, 18 to 30.0), 5.0)
                 }
                 line("border", "boundary", c.border, buildJsonArray { add("<="); addGet("admin_level"); add(4) }, zoom(4 to 0.6, 12 to 1.4), dash = true)
                 addJsonObject {
@@ -76,7 +61,7 @@ object MapStyle {
                     putJsonObject("layout") {
                         put("symbol-placement", "line"); put("text-field", name()); font("Noto Sans Regular"); put("text-size", zoom(13 to 11.0, 18 to 16.0))
                     }
-                    textPaint(c.muted, c.halo)
+                    textPaint(c.label, c.halo)
                 }
                 for ((id, pattern) in listOf("a" to "A", "n" to "N", "d" to "D")) addJsonObject {
                     put("id", "shield-$id"); put("type", "symbol"); put("source", "osm"); put("source-layer", "transportation_name")
@@ -87,7 +72,7 @@ object MapStyle {
                         font("Noto Sans Bold"); put("text-size", 10.5); put("text-rotation-alignment", "viewport"); put("icon-rotation-alignment", "viewport"); put("text-pitch-alignment", "viewport"); put("icon-pitch-alignment", "viewport")
                         put("icon-image", "shield-$id"); put("icon-text-fit", "both"); putJsonArray("icon-text-fit-padding") { add(3); add(6); add(3); add(6) }
                     }
-                    putJsonObject("paint") { put("text-color", when (id) { "a" -> "#9cc3ff"; "n" -> "#ff9dab"; else -> "#f2cc5b" }) }
+                    putJsonObject("paint") { put("text-color", css(when (id) { "a" -> skin.shieldA; "n" -> skin.shieldN; else -> skin.shieldD })) }
                 }
                 addJsonObject {
                     put("id", "water-name"); put("type", "symbol"); put("source", "osm"); put("source-layer", "water_name")
@@ -97,13 +82,13 @@ object MapStyle {
                 addJsonObject {
                     put("id", "housenumber"); put("type", "symbol"); put("source", "osm"); put("source-layer", "housenumber"); put("minzoom", 17)
                     putJsonObject("layout") { put("text-field", buildJsonArray { add("get"); add("housenumber") }); font("Noto Sans Regular"); put("text-size", 10) }
-                    textPaint(c.muted, c.halo)
+                    textPaint(c.label, c.halo)
                 }
-                place("suburb", c.muted, c.halo, isIn("class", "suburb", "quarter", "neighbourhood", "hamlet"), zoom(11 to 11.0, 16 to 15.0), 12.0, "Noto Sans Regular")
+                place("suburb", c.label, c.halo, isIn("class", "suburb", "quarter", "neighbourhood", "hamlet"), zoom(11 to 11.0, 16 to 15.0), 12.0, "Noto Sans Regular")
                 place("village", c.text, c.halo, isIn("class", "village"), zoom(10 to 11.0, 16 to 18.0), 10.0, "Noto Sans Regular")
                 place("town", c.text, c.halo, isIn("class", "town"), zoom(7 to 11.0, 14 to 20.0), 7.0, "Noto Sans Bold")
                 place("city", c.text, c.halo, isIn("class", "city"), zoom(4 to 11.0, 12 to 24.0), 4.0, "Noto Sans Bold")
-                place("country", c.muted, c.halo, isIn("class", "country"), zoom(2 to 11.0, 6 to 18.0), 1.0, "Noto Sans Bold", 7.0)
+                place("country", c.label, c.halo, isIn("class", "country"), zoom(2 to 11.0, 6 to 18.0), 1.0, "Noto Sans Bold", 7.0)
             }
         }.toString()
     }

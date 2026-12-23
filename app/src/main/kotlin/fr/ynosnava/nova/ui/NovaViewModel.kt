@@ -17,7 +17,7 @@ import kotlinx.coroutines.launch
 import java.time.Instant
 
 enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
-enum class Tab(val label: String) { GENERAL("Général"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
+enum class Tab(val label: String) { GENERAL("Général"), LOOK("Apparence"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
 enum class Target { FROM, TO, STOP, HOME, WORK }
 
 class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)

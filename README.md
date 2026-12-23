@@ -21,6 +21,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Limitation au-dessus de la vitesse, voies à suivre, panneaux de sortie avec leurs directions.
 - **Zones radar**, en bleu sur le tracé : seulement sur votre route et dans votre sens.
 - Péages, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
+- **Apparence** : thèmes Nova, Fairphone et Papier, en sombre ou en clair ; flèche à votre couleur, ou remplacée par votre image.
 - **Calques** : plan ou vue satellite, avec ou sans carburants, avec ou sans les lignes de métro, RER, Transilien et tramway.
 - Éviter les péages, les autoroutes ou les ferries.
 

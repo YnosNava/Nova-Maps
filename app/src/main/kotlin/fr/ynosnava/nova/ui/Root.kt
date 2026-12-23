@@ -29,7 +29,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Settings
-import fr.ynosnava.nova.data.Theme
 import fr.ynosnava.nova.map.Marker
 import fr.ynosnava.nova.map.NovaMap
 import fr.ynosnava.nova.nav.LocationSource
@@ -46,9 +45,6 @@ fun NovaRoot(vm: NovaViewModel) {
     val free by NavSession.freeDrive.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val density = LocalDensity.current
-    val dark = (LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
-    val night = when (prefs.theme) { Theme.NIGHT -> true; Theme.DAY -> false; Theme.AUTO -> dark }
-
     val map = remember { NovaMap(context, carScreen = false) }
     var following by remember { mutableStateOf(true) }
     var center by remember { mutableStateOf<LatLon?>(null) }
@@ -74,7 +70,8 @@ fun NovaRoot(vm: NovaViewModel) {
         val h = if (headingUp && nav == null) fr.ynosnava.nova.nav.Heading(context) { map.setHeading(it) }.also { it.start() } else null
         onStopOrDispose { h?.stop() }
     }
-    LaunchedEffect(night, prefs.satellite) { map.setLook(night, prefs.satellite) }
+    LaunchedEffect(prefs.arrowColor, prefs.arrowImage, prefs.arrowTurns) { map.setCursor(fr.ynosnava.nova.map.Cursor(prefs)) }
+    LaunchedEffect(Nova.skin, prefs.satellite) { map.setLook(Nova.skin, prefs.satellite) }
     LaunchedEffect(prefs.showRails) { while (prefs.showRails && vm.tracks.isEmpty()) { vm.loadRails(); kotlinx.coroutines.delay(60_000) } }
     // Au volant, les lignes de métro ne feraient que gêner.
     val rails = vm.tracks.takeIf { prefs.showRails && nav == null && it.isNotEmpty() }
@@ -159,7 +156,7 @@ fun NovaRoot(vm: NovaViewModel) {
             vm.screen == Screen.PLAN -> PlanScreen(vm, prefs)
             vm.screen == Screen.JOURNEY -> JourneyScreen(vm)
             vm.screen == Screen.RESULTS -> ResultsScreen(vm) { map.area(with(density) { 130.dp.toPx() }, map.view.height * .58f)?.let(vm::searchHere) }
-            vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, compass = { CompassButton({ bearing.doubleValue }, headingUp) { map.toggleOrientation() } }, onRecenter = { map.follow(true) })
+            vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, compass = { CompassButton({ bearing.doubleValue }, headingUp, following) { map.toggleOrientation() } }, onRecenter = { map.follow(true) })
         }
         if (s != null && vm.stages && !adding) StagesCard(s, Modifier.align(Alignment.BottomCenter), onAdd = { vm.searchFor(Target.STOP) }, onClose = { vm.stages = false })
         if (s != null && vm.others != null && !adding) OthersCard(vm, s, Modifier.align(Alignment.BottomCenter))
@@ -222,10 +219,10 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
 
 /** La boussole : l'aiguille rouge montre toujours le nord. Bord cyan quand la carte tourne avec vous. */
 @Composable
-fun CompassButton(bearing: () -> Double, headingUp: Boolean, onClick: () -> Unit) {
+fun CompassButton(bearing: () -> Double, headingUp: Boolean, centered: Boolean, onClick: () -> Unit) {
     Box(
         Modifier.size(52.dp).clip(CircleShape).background(Nova.Panel.copy(alpha = .97f)).border(if (headingUp) 2.dp else 1.dp, if (headingUp) Nova.Signal else Nova.LineStrong, CircleShape).clickable(onClick = onClick)
-            .semantics { contentDescription = if (headingUp) "Boussole : la carte suit votre orientation. Toucher pour le nord en haut" else "Boussole : nord en haut. Toucher pour suivre votre orientation" },
+            .semantics { contentDescription = if (headingUp) "Boussole : la carte suit votre orientation. Toucher pour le nord en haut" else if (centered) "Boussole : nord en haut. Toucher pour suivre votre orientation" else "Boussole : toucher pour remettre le nord en haut" },
         contentAlignment = Alignment.Center,
     ) {
         androidx.compose.foundation.Canvas(Modifier.size(34.dp)) {
@@ -281,7 +278,7 @@ fun SpeedBadge(speed: Double, limit: Int) {
             Mono("$limit", size = if (limit > 99) 19.sp else 23.sp)
         }
         if (limit > 0) Spacer(Modifier.height(6.dp))
-        Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Color(0xFF3A1420) else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Nova.Over else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Mono("$kmh", color = if (over) Nova.Offline else Nova.Ink, size = 28.sp)
             Body("km/h", color = if (over) Nova.Ink else Nova.Muted, size = 11.sp)
         }
@@ -300,12 +297,13 @@ private fun StationCard(s: Station, prefs: fr.ynosnava.nova.data.Prefs, modifier
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Body(f.label, color = if (on) Nova.Signal else Nova.Ink)
+                if (p == null) s.outSince[f]?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }?.let { d -> Body("Déclaré vide depuis le " + d.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRANCE)), color = Nova.Muted, size = 12.sp) }
                 s.updated[f]?.takeIf { p != null }?.let { d -> runCatching { java.time.LocalDate.parse(d) }.getOrNull() }?.let { d ->
                     val days = java.time.temporal.ChronoUnit.DAYS.between(d, java.time.LocalDate.now())
                     Body(when { days <= 0 -> "Prix du jour"; days == 1L -> "Prix d'hier"; else -> "Prix d'il y a $days jours" }, color = if (days > 31) Nova.Warn else Nova.Muted, size = 12.sp)
                 }
             }
-            if (p != null) Mono("$p €", color = Color(fr.ynosnava.nova.map.tint(prefs.range(f).level(s.prices.getValue(f))))) else Body("En rupture", color = Nova.Offline, size = 14.sp)
+            if (p != null) Mono("$p €", color = Color(fr.ynosnava.nova.map.tint(prefs.range(f).level(s.prices.getValue(f)), Nova.skin))) else Body("En rupture", color = Nova.Offline, size = 14.sp)
         }
     }
     Spacer(Modifier.height(12.dp))

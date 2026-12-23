@@ -32,6 +32,8 @@ import fr.ynosnava.nova.map.NovaMap
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.nav.NavSession
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -54,6 +56,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         this.owner = owner
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
         owner.lifecycleScope.launch {
+            launch { Settings.prefs.map { listOf(it.look, it.theme, fr.ynosnava.nova.map.Cursor(it)) }.distinctUntilChanged().collect { refreshTheme() } }
             combine(NavSession.state, NavSession.freeDrive, LocationSource.fix) { _, _, _ -> }.collect { update() }
         }
     }
@@ -91,9 +94,13 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     // Après [surface] : l'inscription appelle onCreate sur-le-champ, qui en a besoin.
     init { lifecycle.addObserver(this) }
 
+    /** La voiture a son propre jour et sa propre nuit, indépendants du téléphone. */
+    private var skin = Skin.of(Look.NOVA, true)
+
     fun refreshTheme() {
         val night = when (Settings.now.theme) { fr.ynosnava.nova.data.Theme.DAY -> false; fr.ynosnava.nova.data.Theme.NIGHT -> true; else -> carContext.isDarkMode }
-        stage?.map?.setLook(night)
+        skin = Skin.of(Settings.now.look, night)
+        stage?.let { it.map.setCursor(fr.ynosnava.nova.map.Cursor(Settings.now)); it.map.setLook(skin); it.hud.skin = skin; it.hud.invalidate() }
     }
 
     fun recenter() { stage?.map?.follow(true) }
@@ -180,7 +187,10 @@ private class Hud(context: Context) : View(context) {
     private fun line(color: Int, w: Float) = ink.apply { style = Paint.Style.STROKE; this.color = color; strokeWidth = w * dp }
     private fun baseline(cy: Float) = cy - (ink.ascent() + ink.descent()) / 2
 
-    override fun onDraw(canvas: Canvas) {
+    var skin = Skin.of(Look.NOVA, true)
+    override fun onDraw(canvas: Canvas) = Icons.dressed(skin) { paint(canvas) }
+
+    private fun paint(canvas: Canvas) {
         val a = area?.takeIf { !it.isEmpty } ?: Rect(0, 0, width, height)
         val right = a.right - 14 * dp
         val bottom = a.bottom - 14 * dp
@@ -188,10 +198,10 @@ private class Hud(context: Context) : View(context) {
         val w = 70 * dp
         val box = RectF(right - w, bottom - 56 * dp, right, bottom)
         val over = limit > 0 && kmh > limit + 2
-        canvas.drawRoundRect(box, 12 * dp, 12 * dp, fill(if (over) 0xFF3A1420.toInt() else Icons.PANEL))
-        canvas.drawRoundRect(box, 12 * dp, 12 * dp, line(if (over) Icons.OFFLINE else 0x2EFFFFFF, 1f))
+        canvas.drawRoundRect(box, 12 * dp, 12 * dp, fill(if (over) skin.over else Icons.PANEL))
+        canvas.drawRoundRect(box, 12 * dp, 12 * dp, line(if (over) Icons.OFFLINE else (if (skin.light) 0x3D000000 else 0x2EFFFFFF), 1f))
         text(26f, if (over) Icons.OFFLINE else Icons.TEXT, mono); canvas.drawText("$kmh", box.centerX(), baseline(box.top + 23 * dp), ink)
-        text(10f, 0xFF9A9EB5.toInt(), sans); canvas.drawText("km/h", box.centerX(), baseline(box.bottom - 12 * dp), ink)
+        text(10f, skin.muted, sans); canvas.drawText("km/h", box.centerX(), baseline(box.bottom - 12 * dp), ink)
         if (limit > 0) {
             val r = 29 * dp
             val cy = box.top - 7 * dp - r
@@ -211,7 +221,7 @@ private class Hud(context: Context) : View(context) {
         text(15f, Icons.TEXT, mono)
         val w = ink.measureText(s) + 52 * dp
         val b = RectF(right - w, top, right, top + 36 * dp)
-        c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(Icons.POLICE_LIGHT, 1.2f))
+        c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(skin.police, 1.2f))
         c.drawBitmap(logo, b.left + 6 * dp, b.centerY() - 13 * dp, null)
         text(15f, Icons.TEXT, mono, Paint.Align.RIGHT); c.drawText(s, right - 12 * dp, baseline(b.centerY()), ink)
         return b.bottom

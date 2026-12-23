@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import fr.ynosnava.nova.core.Fuel
 import fr.ynosnava.nova.core.LatLon
 import fr.ynosnava.nova.core.LegKind
+import fr.ynosnava.nova.core.Look
 import fr.ynosnava.nova.core.Pace
 import fr.ynosnava.nova.core.Place
 import fr.ynosnava.nova.core.PriceRange
@@ -14,10 +15,18 @@ import fr.ynosnava.nova.core.TravelMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class Theme(val label: String) { NIGHT("Nuit"), DAY("Jour"), AUTO("Auto") }
+enum class Theme(val label: String) { NIGHT("Sombre"), DAY("Clair"), AUTO("Auto") }
 
 data class Prefs(
+    /** Les couleurs, puis leur version sombre ou claire. */
+    val look: Look = Look.NOVA,
     val theme: Theme = Theme.NIGHT,
+    /** La couleur de la flèche ; null : celle du thème. */
+    val arrowColor: Int? = null,
+    /** Une image importée la remplace ; sa date sert de version. 0 : aucune. */
+    val arrowImage: Long = 0,
+    /** L'image tourne-t-elle avec la route ? Sinon elle reste droite à l'écran. */
+    val arrowTurns: Boolean = true,
     val voice: Boolean = false,
     val showFuel: Boolean = true,
     /** Les calques : lignes de métro et de train, photos aériennes. */
@@ -63,7 +72,11 @@ object Settings {
         store = context.getSharedPreferences("nova", Context.MODE_PRIVATE)
         fun flag(k: String, d: Boolean) = store.getBoolean(k, d)
         flow.value = Prefs(
+            look = pick(store.getString("look", null), Look.NOVA),
             theme = pick(store.getString("theme", null), Theme.NIGHT),
+            arrowColor = if (store.contains("arrowColor")) store.getInt("arrowColor", 0) else null,
+            arrowImage = store.getLong("arrowImage", 0),
+            arrowTurns = flag("arrowTurns", true),
             voice = flag("voice", false),
             showFuel = flag("showFuel", true),
             showRails = flag("showRails", false),
@@ -97,7 +110,7 @@ object Settings {
         val p = change(flow.value)
         flow.value = p
         store.edit().apply {
-            putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putString("fuels", p.fuels.joinToString(",") { it.name })
+            putString("look", p.look.name); if (p.arrowColor == null) remove("arrowColor") else putInt("arrowColor", p.arrowColor); putLong("arrowImage", p.arrowImage); putBoolean("arrowTurns", p.arrowTurns); putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
             Fuel.entries.forEach { f -> putString("range${f.name}", p.ranges[f]?.let { "${it.green} ${it.red}" }) }
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())

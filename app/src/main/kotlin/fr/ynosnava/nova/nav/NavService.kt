@@ -51,7 +51,7 @@ class NavService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, NavService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_nav).setContentTitle(title).setContentText(text)
-            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setColor(0xFF22D3EE.toInt())
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true).setColor(fr.ynosnava.nova.map.Icons.skin.fill)
             .setCategory(NotificationCompat.CATEGORY_NAVIGATION).setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .addAction(0, "Arrêter", stop).build()
     }

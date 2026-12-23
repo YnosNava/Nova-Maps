@@ -41,9 +41,10 @@ import org.maplibre.geojson.Point
 /** Une épingle de la carte. [id] revient au toucher. */
 data class Marker(val at: LatLon, val icon: String, val label: String = "", val id: String = "")
 
-/** Vert, jaune, rouge : les couleurs de la charte. */
-fun tint(l: PriceLevel): Int = when (l) { PriceLevel.LOW -> Icons.ONLINE; PriceLevel.MID -> Icons.ROAD; PriceLevel.HIGH -> Icons.OFFLINE }
-private fun tintBack(l: PriceLevel): Int = when (l) { PriceLevel.LOW -> 0xFF10291C.toInt(); PriceLevel.MID -> 0xFF2A2413.toInt(); PriceLevel.HIGH -> 0xFF2F151D.toInt() }
+/** Vert, jaune, rouge selon le prix ; gris quand la cuve est vide. */
+fun tint(l: PriceLevel?, skin: Skin = Icons.skin): Int = when (l) { PriceLevel.LOW -> skin.online; PriceLevel.MID -> skin.road; PriceLevel.HIGH -> skin.offline; null -> skin.muted }
+private fun tintBack(l: PriceLevel?): Int = when (l) { PriceLevel.LOW -> Icons.skin.lowBack; PriceLevel.MID -> Icons.skin.midBack; PriceLevel.HIGH -> Icons.skin.highBack; null -> Icons.skin.panel }
+private fun css(color: Int) = "#%06x".format(color and 0xFFFFFF)
 
 private fun LatLon.lng() = LatLng(lat, lon)
 private fun LatLon.point() = Point.fromLngLat(lon, lat)
@@ -57,7 +58,8 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     var map: MapLibreMap? = null
         private set
     private var style: Style? = null
-    private var night: Boolean? = null
+    private var skin: Skin? = null
+    private val dark get() = satellite || skin?.night != false
     private var satellite = false
 
     /** La caméra suit-elle la position ? */
@@ -111,7 +113,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 if (other != null) onAlternate(other.getNumberProperty("index").toInt())
                 hit != null || other != null
             }
-            night?.let { n -> night = null; setLook(n, satellite) }
+            skin?.let { k -> skin = null; setLook(k, satellite) }
         }
     }
 
@@ -119,24 +121,24 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     fun destroy() { if (NovaMapDebug.last === this) NovaMapDebug.last = null; if (NovaMapDebug.car === this) NovaMapDebug.car = null; halt(); view.onPause(); view.onStop(); view.onDestroy(); map = null; style = null }
 
-    fun setLook(value: Boolean, photo: Boolean = false) {
-        if (night == value && satellite == photo) return
-        night = value; satellite = photo
+    fun setLook(value: Skin, photo: Boolean = false) {
+        if (skin === value && satellite == photo) return
+        skin = value; satellite = photo
         val m = map ?: return
         style = null
         val d = context.resources.displayMetrics.density
         fun px(dp: Int) = (dp * d).toInt()
-        m.setStyle(
+        Icons.dressed(value) { m.setStyle(
             Style.Builder().fromJson(MapStyle.json(value, photo)).apply {
                 // La carte met l'image à l'échelle de sa densité : celle de cet écran-ci, pas du téléphone.
                 fun image(id: String, b: android.graphics.Bitmap) { b.density = context.resources.displayMetrics.densityDpi; withImage(id, b) }
-                image("arrow", Icons.arrow(px(58))); image("dot", Icons.dot(px(30))); image("pin", Icons.pin(px(42)))
+                image("arrow", cursor.arrow(context, px(58))); image("dot", cursor.dot(px(30))); image("pin", Icons.pin(px(42)))
                 image("toll", Icons.toll(px(30))); image("radar", Icons.radar(px(34))); image("stop", Icons.stop(px(14)))
-                for (l in PriceLevel.entries) {
+                for (l in PriceLevel.entries + null) {
                     // Le trait épais désigne la station la moins chère à l'écran.
                     image("bubble-$l", Icons.speech(d, tint(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, tint(l), tintBack(l), 3f))
                 }
-                image("place", Icons.bubble(px(34), Icons.SIGNAL)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
+                image("place", Icons.bubble(px(34), value.fill)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
                     val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
                     t.bitmap.density = context.resources.displayMetrics.densityDpi
@@ -145,22 +147,42 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 }
                 tag("shield-a", Icons.MOTORWAY); tag("shield-n", Icons.OFFLINE); tag("shield-d", Icons.ROAD)
             },
-        ) { s -> decorate(s); style = s; drawRoutes(); drawJourney(); drawMarkers(); drawFuel(); drawRails(); pose?.let { place(it, false) } }
+        ) { s -> Icons.dressed(value) { decorate(s, value) }; style = s; drawRoutes(); drawJourney(); drawMarkers(); drawFuel(); drawRails(); pose?.let { place(it, false) } } }
     }
 
-    private fun decorate(s: Style) {
+    private var cursor = Cursor()
+
+    /** Change la flèche sans recharger la carte. */
+    fun setCursor(value: Cursor) {
+        if (value == cursor) return
+        cursor = value
+        val s = style ?: return; val d = context.resources.displayMetrics
+        Icons.dressed(skin ?: return) {
+            for ((id, b) in listOf("arrow" to value.arrow(context, (58 * d.density).toInt()), "dot" to value.dot((30 * d.density).toInt()))) { b.density = d.densityDpi; s.addImage(id, b) }
+        }
+        s.getLayer("puck")?.setProperties(*stance())
+        pose?.let { place(it, false) }
+    }
+
+    /** Une image se tient face à vous, sinon la carte inclinée l'écraserait. Elle tourne ou non, au choix. */
+    private val upright get() = cursor.image > 0 && !cursor.turns
+    private fun stance() = arrayOf(
+        iconRotationAlignment(if (upright) Property.ICON_ROTATION_ALIGNMENT_VIEWPORT else Property.ICON_ROTATION_ALIGNMENT_MAP),
+        iconPitchAlignment(if (cursor.image > 0) Property.ICON_PITCH_ALIGNMENT_VIEWPORT else Property.ICON_PITCH_ALIGNMENT_MAP))
+
+    private fun decorate(s: Style, k: Skin) {
         for (id in listOf("rails", "rail-badges", "alt", "route", "zones", "legs", "fuel", "markers", "puck")) s.addSource(GeoJsonSource(id))
         val width = { a: Float, b: Float, c: Float -> interpolate(exponential(1.5f), zoom(), stop(6, a), stop(14, b), stop(18, c)) }
         fun below(l: LineLayer) = if (s.getLayer("shield-a") != null) s.addLayerBelow(l, "shield-a") else s.addLayer(l)
         fun lineLayer(id: String, source: String, color: Int, a: Float, b: Float, c: Float) = LineLayer(id, source).withProperties(
             lineColor(color), lineWidth(width(a, b, c)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
-        below(LineLayer("rail-casing", "rails").withProperties(lineColor(if (satellite || night != false) Icons.VOID else Color.WHITE), lineWidth(width(1.6f, 5.5f, 9f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
+        below(LineLayer("rail-casing", "rails").withProperties(lineColor(if (dark) Icons.DARK else Color.WHITE), lineWidth(width(1.6f, 5.5f, 9f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         below(LineLayer("rail-lines", "rails").withProperties(lineColor(get("color")), lineWidth(width(1.2f, 3.5f, 6f)), lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND)))
         // Les autres itinéraires en bleu foncé, cerclés de clair pour ressortir de nuit comme de jour.
-        below(lineLayer("alt-casing", "alt", if (satellite || night != false) 0xFF9DB8FF.toInt() else 0xFF14308A.toInt(), 4.4f, 9f, 21f))
-        below(lineLayer("alt-line", "alt", 0xFF2450D8.toInt(), 3f, 7f, 18f))
-        below(lineLayer("route-casing", "route", 0xFF06404B.toInt(), 5f, 11f, 26f))
-        below(lineLayer("route-line", "route", Icons.SIGNAL, 3.4f, 8f, 20f))
+        below(lineLayer("alt-casing", "alt", if (satellite) Skin.of(Look.NOVA, true).altCasing else k.altCasing, 4.4f, 9f, 21f))
+        below(lineLayer("alt-line", "alt", k.alt, 3f, 7f, 18f))
+        below(lineLayer("route-casing", "route", k.routeCasing, 5f, 11f, 26f))
+        below(lineLayer("route-line", "route", k.route, 3.4f, 8f, 20f))
         // Bleu de police bordé de blanc : lisible sur le bleu clair du tracé.
         below(lineLayer("zone-casing", "zones", Color.WHITE, 4.6f, 10f, 23f))
         below(lineLayer("zone-line", "zones", Icons.POLICE, 3.2f, 7.4f, 18f))
@@ -168,7 +190,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         below(LineLayer("legs-ride", "legs").withProperties(lineColor(get("color")), lineWidth(width(3f, 6f, 11f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(neq(get("street"), literal(true))))
         below(LineLayer("legs-street", "legs").withProperties(lineColor(get("color")), lineWidth(width(2f, 4.5f, 8f)), lineDasharray(arrayOf(0.6f, 1.4f)), lineCap(Property.LINE_CAP_ROUND)).withFilter(eq(get("street"), literal(true))))
         s.addLayer(SymbolLayer("markers", "markers").withProperties(
-            iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(Icons.VOID),
+            iconImage(get("icon")), iconAllowOverlap(true), iconAnchor(get("anchor")), textField(get("label")), textFont(arrayOf("Noto Sans Bold")), textSize(12f), textColor(k.onFill),
             // Le plus important par-dessus : une étape ne doit pas disparaître sous un péage.
             symbolSortKey(get("rank")), textAllowOverlap(true), iconIgnorePlacement(false)))
         // Les stations : un point toujours visible, et la bulle de prix dès qu'il y a la place.
@@ -182,7 +204,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         s.addLayerBelow(SymbolLayer("rail-badges", "rail-badges").withProperties(iconImage(get("icon")), iconPadding(14f), symbolSortKey(get("rank")),
             iconSize(interpolate(linear(), zoom(), stop(9, 0.7f), stop(13, 1f)))).apply { minZoom = 9f }, "fuel-dots")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
-            iconImage(get("icon")), iconRotate(get("bearing")), iconRotationAlignment(Property.ICON_ROTATION_ALIGNMENT_MAP), iconPitchAlignment(Property.ICON_PITCH_ALIGNMENT_MAP), iconAllowOverlap(true), iconIgnorePlacement(true)))
+            iconImage(get("icon")), iconRotate(get("bearing")), iconAllowOverlap(true), iconIgnorePlacement(true), *stance()))
     }
 
     private fun source(id: String) = style?.getSourceAs<GeoJsonSource>(id)
@@ -221,7 +243,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         source("legs")?.setGeoJson(FeatureCollection.fromFeatures(journey?.legs.orEmpty().filter { it.shape.size > 1 }.map { l ->
             Feature.fromGeometry(line(l.shape)).apply {
                 addBooleanProperty("street", l.kind.street)
-                addStringProperty("color", if (l.kind.street) (if (l.kind == LegKind.BIKE) "#4ade80" else "#22d3ee") else l.color ?: "#8b8fa6")
+                addStringProperty("color", if (l.kind.street) css(if (l.kind == LegKind.BIKE) skin?.online ?: Icons.ONLINE else skin?.route ?: Icons.SIGNAL) else l.color ?: "#8b8fa6")
             }
         }))
     }
@@ -232,12 +254,13 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     fun setFuel(list: List<FuelPin>, custom: Map<Fuel, PriceRange>) { if (list != fuel || custom != ranges) { fuel = list; ranges = custom; drawFuel() } }
 
     private fun drawFuel() {
+        val k = skin ?: return
         source("fuel")?.setGeoJson(FeatureCollection.fromFeatures(fuel.map { p ->
             Feature.fromGeometry(p.station.at.point()).apply {
                 addStringProperty("id", "station:" + p.station.id); addStringProperty("fuel", p.fuel.label.removePrefix("SP95-")); addStringProperty("label", p.label)
                 // La moins chère passe avant toutes les autres quand la place manque.
-                addNumberProperty("rank", if (p.cheapest) -1 else p.price); val l = fuelRange(p.fuel).level(p.price)
-                addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", "#%06x".format(tint(l) and 0xFFFFFF))
+                addNumberProperty("rank", if (p.cheapest) -1 else p.price ?: 99.0); val l = p.price?.let(fuelRange(p.fuel)::level)
+                addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", css(tint(l, k)))
             }
         }))
     }
@@ -262,7 +285,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             b.density = context.resources.displayMetrics.densityDpi; s.addImage("ligne-${t.label}", b)
         }
         val none = FeatureCollection.fromFeatures(emptyList<Feature>())
-        source("rails")?.let { src -> railLines[satellite || night != false]?.let(src::setGeoJson) ?: src.setGeoJson(none) }
+        source("rails")?.let { src -> railLines[dark]?.let(src::setGeoJson) ?: src.setGeoJson(none) }
         source("rail-badges")?.let { src -> if (tracks.isEmpty()) src.setGeoJson(none) else src.setGeoJson(railBadges) }
     }
 
@@ -316,16 +339,17 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     private fun turn(heading: Boolean) { headingUp = heading; if (!heading) live = null; onOrient(heading) }
 
-    /** Un toucher sur la boussole. Une carte tournée à la main revient d'abord au nord. */
+    /**
+     * Un toucher sur la boussole. Carte centrée sur vous : votre direction, puis le nord, tour à tour.
+     * Carte déplacée : le nord en haut, sans bouger de là où vous regardez ; « Recentrer » est là pour revenir.
+     */
     fun toggleOrientation() {
         val m = map ?: return
-        val skewed = kotlin.math.abs(Compass.turn(0.0, m.cameraPosition.bearing)) > 1
-        turn(!(headingUp || skewed))
-        if (headingUp && !following) follow(true)
+        turn(following && !headingUp)
         val p = pose
         if (p != null) pose = aim(p.at, p.bearing, p.zoom)
-        if (following) pose?.let { place(it, true) }
-        else { halt(); m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400) }
+        if (following && p != null) place(pose!!, true)
+        else { if (motion != null && !following) place(pose!!, false); m.animateCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).bearing(0.0).tilt(0.0).build()), 400) }
     }
 
     /** L'orientation du téléphone ; elle ne sert qu'hors trajet. */
@@ -392,7 +416,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         val pad = padding()
         fun frame(p: LatLon, bearing: Double, cam: Double, zoom: Double, tilt: Double) {
             shown = p to bearing; onFrame?.invoke(p)
-            source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", bearing) })
+            source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", if (upright) 0.0 else bearing) })
             if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(if (headingUp && !navigating) live ?: cam else cam).zoom(zoom).tilt(tilt).padding(pad).build()))
         }
         if (!smooth) { frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }

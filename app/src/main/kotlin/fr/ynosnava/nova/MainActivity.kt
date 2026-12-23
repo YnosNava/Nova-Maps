@@ -10,7 +10,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.ynosnava.nova.core.LatLon
+import fr.ynosnava.nova.core.Skin
+import fr.ynosnava.nova.data.Settings
+import fr.ynosnava.nova.data.Theme
+import fr.ynosnava.nova.ui.Nova
 import fr.ynosnava.nova.data.Updater
 import fr.ynosnava.nova.nav.LocationSource
 import fr.ynosnava.nova.ui.NovaRoot
@@ -24,7 +32,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         super.onCreate(savedInstanceState)
-        setContent { NovaTheme { NovaRoot(vm) } }
+        setContent {
+            val prefs by Settings.prefs.collectAsStateWithLifecycle()
+            val dark = LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            Nova.wear(Skin.of(prefs.look, when (prefs.theme) { Theme.NIGHT -> true; Theme.DAY -> false; Theme.AUTO -> dark }))
+            val light = Nova.skin.light
+            // L'heure et la batterie s'écrivent en sombre sur un thème clair.
+            LaunchedEffect(light) { val s = if (light) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0); enableEdgeToEdge(s, s) }
+            NovaTheme { NovaRoot(vm) }
+        }
         if (savedInstanceState == null) {
             if (!LocationSource.allowed()) ask.launch(
                 buildList { add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION); if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS) }.toTypedArray(),

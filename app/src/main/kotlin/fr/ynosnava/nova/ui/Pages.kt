@@ -36,6 +36,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import fr.ynosnava.nova.map.Cursor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import fr.ynosnava.nova.BuildConfig
 import fr.ynosnava.nova.core.*
 import fr.ynosnava.nova.data.Prefs
@@ -45,6 +56,10 @@ import fr.ynosnava.nova.data.Theme
 import fr.ynosnava.nova.nav.LocationSource
 import java.time.Duration
 import java.time.Instant
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 
 /** Une page pleine, avec son titre et son retour. */
 @Composable
@@ -173,19 +188,20 @@ private fun Section(title: String) { Spacer(Modifier.height(20.dp)); Mono(title,
 @Composable
 private fun Toggle(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f).padding(end = 12.dp)) { Body(title, weight = FontWeight.Medium); if (detail.isNotBlank()) Body(detail, color = Nova.Muted, size = 13.sp) }
-    Switch(on, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Nova.Signal, checkedThumbColor = Nova.Void))
+    Switch(on, onChange, colors = SwitchDefaults.colors(checkedTrackColor = Nova.Fill, checkedThumbColor = Nova.OnFill, uncheckedTrackColor = Nova.Raised, uncheckedThumbColor = Nova.Muted, uncheckedBorderColor = Nova.LineStrong))
 }
 
 @Composable
 fun SettingsScreen(vm: NovaViewModel, prefs: Prefs) = Page("Réglages", { vm.back() }) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Chaque onglet à la mesure de son nom : cinq tiennent sur un téléphone étroit.
         for (t in Tab.entries) Box(
-            Modifier.weight(1f).heightIn(min = 44.dp).clip(Nova.Button).background(if (t == vm.tab) Nova.Signal else Nova.Raised).clickable { vm.tab = t }, contentAlignment = Alignment.Center,
-        ) { Body(t.label, color = if (t == vm.tab) Nova.OnSignal else Nova.Ink, size = 13.sp, weight = FontWeight.SemiBold, lines = 1) }
+            Modifier.weight(t.label.length + 2.5f).heightIn(min = 44.dp).clip(Nova.Button).background(if (t == vm.tab) Nova.Fill else Nova.Raised).clickable { vm.tab = t }, contentAlignment = Alignment.Center,
+        ) { Body(t.label, color = if (t == vm.tab) Nova.OnFill else Nova.Ink, size = 12.sp, weight = FontWeight.SemiBold, lines = 1) }
     }
     androidx.compose.runtime.key(vm.tab) {
         Column(Modifier.verticalScroll(rememberScrollState())) {
-            when (vm.tab) { Tab.GENERAL -> GeneralTab(vm, prefs); Tab.CAR -> CarTab(prefs); Tab.TRANSIT -> TransitTab(prefs); Tab.SOURCES -> SourcesTab(vm, prefs) }
+            when (vm.tab) { Tab.GENERAL -> GeneralTab(vm, prefs); Tab.LOOK -> LookTab(prefs); Tab.CAR -> CarTab(prefs); Tab.TRANSIT -> TransitTab(prefs); Tab.SOURCES -> SourcesTab(vm, prefs) }
             Spacer(Modifier.height(30.dp))
         }
     }
@@ -219,7 +235,7 @@ private fun UpdateBlock() {
             title(s.release)
             Body("Téléchargement : ${(s.progress * 100).toInt()} %", color = Nova.Muted, size = 13.sp)
             Spacer(Modifier.height(8.dp))
-            Box(Modifier.fillMaxWidth().height(8.dp).clip(Nova.Button).background(Nova.Raised)) { Box(Modifier.fillMaxWidth(s.progress).fillMaxHeight().background(Nova.Signal)) }
+            Box(Modifier.fillMaxWidth().height(8.dp).clip(Nova.Button).background(Nova.Raised)) { Box(Modifier.fillMaxWidth(s.progress).fillMaxHeight().background(Nova.Fill)) }
         }
         is Updater.State.Ready -> { title(s.release); Action("Installer", Modifier.fillMaxWidth(), filled = true) { Updater.install() }; if (s.note.isNotBlank()) Body(s.note, Modifier.padding(top = 8.dp), color = Nova.Warn, size = 13.sp) }
         is Updater.State.Installing -> { title(s.release); Body("Installation… L'application va se fermer : rouvrez-la ensuite.", color = Nova.Muted, size = 13.sp) }
@@ -237,9 +253,6 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         Section("Lieux")
         PlaceSetting("Maison", prefs.home) { vm.searchFor(Target.HOME) }
         PlaceSetting("Travail", prefs.work) { vm.searchFor(Target.WORK) }
-
-        Section("Carte")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Theme.entries.forEach { t -> Chip(t.label, prefs.theme == t) { Settings.update { it.copy(theme = t) } } } }
 
         Section("Trajets")
         Choice("Mode ouvert en premier", "", TravelMode.entries.map { it to it.label }, prefs.mode) { v -> Settings.update { it.copy(mode = v) } }
@@ -282,6 +295,90 @@ private fun CarTab(prefs: Prefs) {
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { always = it }
         Body(if (always) "La position fonctionne même téléphone verrouillé." else "Pour lancer un trajet depuis la voiture, téléphone verrouillé, choisissez « Toujours autoriser ».", color = Nova.Muted, size = 14.sp)
         if (!always) { Spacer(Modifier.height(10.dp)); Action("Autoriser la position") { ask.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION) } }
+}
+
+@Composable
+private fun LookTab(prefs: Prefs) {
+        Section("Couleurs")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { l -> LookCard(l, prefs.look == l, Modifier.weight(1f)) { Settings.update { it.copy(look = l) } } } }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Theme.entries.forEach { t -> Chip(t.label, prefs.theme == t) { Settings.update { it.copy(theme = t) } } } }
+        Body(if (prefs.look == Look.NOVA) "En clair, Nova éclaircit la carte et garde ses panneaux sombres. Auto suit le téléphone, ou la voiture." else "Auto suit le téléphone, ou la voiture.", Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
+
+        Section("Flèche")
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var note by remember { mutableStateOf("") }
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) scope.launch {
+                note = "Import…"
+                runCatching { withContext(Dispatchers.IO) { Cursor.import(context, uri) } }
+                    .onSuccess { v -> note = ""; Settings.update { it.copy(arrowImage = v) } }
+                    .onFailure { note = (it as? IllegalArgumentException)?.message ?: "Image illisible. Essayez un PNG, un JPEG ou un WebP." }
+            }
+        }
+        val own = prefs.arrowImage > 0
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val px = with(LocalDensity.current) { 58.dp.roundToPx() }
+            val b = remember(prefs.arrowColor, prefs.arrowImage, Nova.skin) { Cursor(prefs).arrow(context, px).asImageBitmap() }
+            // Sur un vrai bout de carte : c'est là qu'elle doit se voir.
+            Box(Modifier.size(84.dp).clip(Nova.Card).background(Color(android.graphics.Color.parseColor(Nova.skin.map.land))).border(1.dp, Nova.LineStrong, Nova.Card), contentAlignment = Alignment.Center) {
+                Box(Modifier.width(12.dp).fillMaxHeight().background(Color(Nova.skin.route)))
+                Image(b, "Votre flèche", Modifier.size(58.dp))
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action(if (own) "Changer l'image" else "Importer une image") { note = ""; runCatching { pick.launch("image/*") }.onFailure { note = "Aucune appli pour choisir une image." } }
+                if (own) Action("Revenir à la flèche", color = Nova.Muted) { Settings.update { it.copy(arrowImage = 0) }; Cursor.forget(context) }
+            }
+        }
+        if (note.isNotBlank()) Body(note, Modifier.padding(top = 8.dp), color = Nova.Warn, size = 13.sp)
+        Body(if (own) "Elle remplace la flèche pendant les trajets, sur le téléphone et dans la voiture." else "Le haut de l'image sera l'avant. Elle est réduite sans être déformée, et sa transparence est gardée.", Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
+        if (own) Toggle("Tourner avec la route", "Coupé, l'image reste droite à l'écran.", prefs.arrowTurns) { v -> Settings.update { it.copy(arrowTurns = v) } }
+
+        Spacer(Modifier.height(16.dp))
+        Body(if (own) "Couleur du point, hors trajet" else "Couleur", weight = FontWeight.Medium)
+        Spacer(Modifier.height(8.dp))
+        fun paint(c: Int?) = Settings.update { it.copy(arrowColor = c) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Celle du thème", prefs.arrowColor == null) { paint(null) }
+            for ((name, c) in ARROWS) Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c)).border(if (prefs.arrowColor == c) 3.dp else 1.dp, if (prefs.arrowColor == c) Nova.Ink else Nova.LineStrong, CircleShape)
+                .clickable { paint(c) }.semantics { contentDescription = name; selected = prefs.arrowColor == c })
+        }
+        // Une couleur libre : la teinte, puis du plus sombre au plus clair.
+        val hsl = remember(prefs.arrowColor, Nova.skin) { FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(prefs.arrowColor ?: Nova.skin.route, it) } }
+        var hue by remember(hsl) { mutableFloatStateOf(hsl[0]) }
+        var tone by remember(hsl) { mutableFloatStateOf(hsl[2].coerceIn(.1f, .95f)) }
+        fun mix() = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, hsl[1].coerceAtLeast(.75f), tone))
+        val tint = SliderDefaults.colors(thumbColor = Color(mix()), activeTrackColor = Color(mix()), inactiveTrackColor = Nova.Raised)
+        Spacer(Modifier.height(12.dp)); Body("Teinte", color = Nova.Muted, size = 13.sp)
+        Slider(hue, { hue = it }, valueRange = 0f..359f, onValueChangeFinished = { paint(mix()) }, colors = tint)
+        Body("Clarté", color = Nova.Muted, size = 13.sp)
+        Slider(tone, { tone = it }, valueRange = .1f..(.95f), onValueChangeFinished = { paint(mix()) }, colors = tint)
+}
+
+private val ARROWS = listOf("Cyan" to 0xFF22D3EE, "Vert clair" to 0xFFCFF049, "Vert" to 0xFF35B56A, "Bleu" to 0xFF3B82F6, "Violet" to 0xFF9B6BF2, "Rose" to 0xFFF062A8, "Rouge" to 0xFFE5484D, "Orange" to 0xFFF59E42, "Jaune" to 0xFFFFD43B, "Blanc" to 0xFFFFFFFF, "Noir" to 0xFF1C2020).map { (n, c) -> n to c.toInt() }
+
+/** Un thème, montré à ses propres couleurs : un bout de carte et un bouton. */
+@Composable
+private fun LookCard(look: Look, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val k = Skin.of(look, Nova.skin.night)
+    fun c(v: Int) = Color(v)
+    fun c(s: String) = Color(android.graphics.Color.parseColor(s))
+    Column(modifier.clip(Nova.Card).background(c(k.panel)).border(if (on) 2.dp else 1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).semantics { selected = on; role = androidx.compose.ui.semantics.Role.RadioButton }) {
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(58.dp)) {
+            val u = size.height / 58f; val w = size.width
+            fun at(x: Float, y: Float) = androidx.compose.ui.geometry.Offset(w * x, y * u)
+            fun road(color: Color, a: androidx.compose.ui.geometry.Offset, b: androidx.compose.ui.geometry.Offset, t: Float) = drawLine(color, a, b, t * u, androidx.compose.ui.graphics.StrokeCap.Round)
+            drawRect(c(k.map.land)); drawCircle(c(k.map.park), 24f * u, at(.12f, 6f)); drawCircle(c(k.map.water), 22f * u, at(1f, 58f))
+            road(c(k.map.primary), at(0f, 46f), at(1f, 26f), 5f); road(c(k.map.motorwayRoad), at(.62f, -4f), at(.8f, 62f), 6f)
+            road(c(k.routeCasing), at(.3f, 58f), at(.42f, 8f), 8f); road(c(k.route), at(.3f, 58f), at(.42f, 8f), 5f)
+        }
+        Row(Modifier.padding(horizontal = 9.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Body(look.label, Modifier.weight(1f), color = c(k.ink), size = 13.sp, weight = FontWeight.SemiBold, lines = 1)
+            Box(Modifier.size(14.dp).clip(Nova.Button).background(c(k.fill)))
+        }
+    }
 }
 
 /** Les seuils de couleur, en euros le litre, pour chaque carburant coché. */

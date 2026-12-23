@@ -88,10 +88,10 @@ fun PlanScreen(vm: NovaViewModel, prefs: Prefs) {
 
 @Composable
 private fun ModeTab(m: TravelMode, on: Boolean, seconds: Double?, modifier: Modifier, onClick: () -> Unit) = Column(
-    modifier.clip(Nova.Button).background(if (on) Nova.Signal else Nova.Raised).clickable(onClick = onClick).padding(vertical = 9.dp, horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally,
+    modifier.clip(Nova.Button).background(if (on) Nova.Fill else Nova.Raised).clickable(onClick = onClick).padding(vertical = 9.dp, horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
-    Body(m.label, color = if (on) Nova.OnSignal else Nova.Ink, size = 12.sp, weight = FontWeight.SemiBold, lines = 1)
-    Mono(seconds?.let(::formatDuration) ?: "–", color = if (on) Nova.OnSignal else Nova.Muted, size = 12.sp)
+    Body(m.label, color = if (on) Nova.OnFill else Nova.Ink, size = 12.sp, weight = FontWeight.SemiBold, lines = 1)
+    Mono(seconds?.let(::formatDuration) ?: "–", color = if (on) Nova.OnFill else Nova.Muted, size = 12.sp)
 }
 
 /** Chargement, erreur, vide ou contenu : toujours dit en clair. */
@@ -108,7 +108,7 @@ fun <T> Status(load: Load<List<T>>, empty: String, content: @Composable (List<T>
 
 @Composable
 private fun RouteCard(r: Route, on: Boolean, fastest: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Signal.copy(alpha = .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+    Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Fill.copy(alpha = if (Nova.skin.light) .3f else .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(14.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
         Mono(formatDuration(r.duration), size = 22.sp, color = if (fastest) Nova.Online else Nova.Ink)

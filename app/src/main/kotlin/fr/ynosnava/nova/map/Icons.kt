@@ -10,25 +10,32 @@ import android.graphics.Typeface
 import androidx.core.graphics.createBitmap
 import fr.ynosnava.nova.core.Lane
 import fr.ynosnava.nova.core.LaneArrow
+import fr.ynosnava.nova.core.Look
+import fr.ynosnava.nova.core.Skin
 import fr.ynosnava.nova.core.Turn
 import kotlin.math.cos
 import kotlin.math.sin
 
 /** Toutes les icônes sont dessinées ici : les mêmes sur la carte, le téléphone et la voiture. */
 object Icons {
-    const val VOID = 0xFF090A10.toInt()
-    const val PANEL = 0xFF121420.toInt()
-    const val SIGNAL = 0xFF22D3EE.toInt()
-    const val ONLINE = 0xFF4ADE80.toInt()
-    const val OFFLINE = 0xFFFB7185.toInt()
+    /** Les couleurs en cours. L'écran de la voiture pose les siennes le temps de son dessin : voir [dressed]. */
+    var skin: Skin = Skin.of(Look.NOVA, true)
+    inline fun <T> dressed(with: Skin, block: () -> T): T { val before = skin; skin = with; try { return block() } finally { skin = before } }
+
+    val VOID get() = skin.void
+    val PANEL get() = skin.panel
+    val SIGNAL get() = skin.signal
+    val ONLINE get() = skin.online
+    val OFFLINE get() = skin.offline
+    val TEXT get() = skin.ink
+    val DIM get() = skin.dim
+    val MOTORWAY get() = skin.motorway
+    val ROAD get() = skin.road
+    /** Un noir et un blanc qui ne changent pas : ombres, contours et textes posés sur une couleur de ligne. */
+    const val DARK = 0xFF090A10.toInt()
+    const val LIGHT = 0xFFEEF0F6.toInt()
     /** Le bleu des gyrophares : les zones radar. */
     const val POLICE = 0xFF1746C8.toInt()
-    const val POLICE_LIGHT = 0xFF7DA2FF.toInt()
-    const val WARN = 0xFFF5B544.toInt()
-    const val TEXT = 0xFFEEF0F6.toInt()
-    const val DIM = 0xFF4B4F63.toInt()
-    const val MOTORWAY = 0xFF6EA8FF.toInt()
-    const val ROAD = 0xFFF2CC5B.toInt()
 
     /** La police à chasse fixe de l'appli, posée au démarrage. */
     var face: Typeface = Typeface.DEFAULT_BOLD
@@ -38,20 +45,20 @@ object Icons {
     private fun fill(color: Int) = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; this.color = color }
 
     /** La flèche du guidage. */
-    fun arrow(size: Int): Bitmap = draw(size, size) {
+    fun arrow(size: Int, color: Int = skin.route): Bitmap = draw(size, size) {
         scale(size / 48f, size / 48f)
         val p = Path().apply { moveTo(24f, 5f); lineTo(39f, 40f); lineTo(24f, 33f); lineTo(9f, 40f); close() }
-        drawPath(p, stroke(VOID, 9f).apply { alpha = 150 })
+        drawPath(p, stroke(DARK, 9f).apply { alpha = 150 })
         drawPath(p, stroke(Color.WHITE, 5f))
-        drawPath(p, fill(SIGNAL))
+        drawPath(p, fill(color))
     }
 
     /** Le point, quand on ne navigue pas. */
-    fun dot(size: Int): Bitmap = draw(size, size) {
+    fun dot(size: Int, color: Int = skin.route): Bitmap = draw(size, size) {
         val c = size / 2f
-        drawCircle(c, c, c * 0.95f, fill(SIGNAL).apply { alpha = 60 })
+        drawCircle(c, c, c * 0.95f, fill(color).apply { alpha = 60 })
         drawCircle(c, c, c * 0.55f, fill(Color.WHITE))
-        drawCircle(c, c, c * 0.42f, fill(SIGNAL))
+        drawCircle(c, c, c * 0.42f, fill(color))
     }
 
     fun pin(size: Int, color: Int = OFFLINE): Bitmap = draw(size, size) {
@@ -106,19 +113,19 @@ object Icons {
 
     /** Pastille d'une ligne : ronde pour le métro, carrée adoucie pour le train et le tramway. */
     fun line(px: Float, text: String, color: Int, dark: Boolean, round: Boolean): Bitmap {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 12f; this.color = if (dark) VOID else Color.WHITE; typeface = Typeface.DEFAULT_BOLD }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; textSize = 12f; this.color = if (dark) DARK else Color.WHITE; typeface = Typeface.DEFAULT_BOLD }
         val w = maxOf(22f, p.measureText(text) + 11f)
         return draw((w * px).toInt(), (22 * px).toInt()) {
             scale(px, px)
             val r = if (round) 11f else 6f
-            drawRoundRect(0f, 0f, w, 22f, r, r, fill(VOID)); drawRoundRect(1f, 1f, w - 1, 21f, r - 1, r - 1, fill(Color.WHITE)); drawRoundRect(2f, 2f, w - 2, 20f, r - 2, r - 2, fill(color))
+            drawRoundRect(0f, 0f, w, 22f, r, r, fill(DARK)); drawRoundRect(1f, 1f, w - 1, 21f, r - 1, r - 1, fill(Color.WHITE)); drawRoundRect(2f, 2f, w - 2, 20f, r - 2, r - 2, fill(color))
             drawText(text, w / 2, 15.4f, p)
         }
     }
 
     /** « + » et « − » de l'écran de la voiture. */
     fun zoom(size: Int, plus: Boolean): Bitmap = draw(size, size) {
-        val c = size / 2f; val r = size * .3f; val ink = stroke(TEXT, size * .11f)
+        val c = size / 2f; val r = size * .3f; val ink = stroke(LIGHT, size * .11f)
         drawLine(c - r, c, c + r, c, ink); if (plus) drawLine(c, c - r, c, c + r, ink)
     }
 

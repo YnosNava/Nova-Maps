@@ -97,7 +97,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
             Turn.ROUNDABOUT -> if (st.roundaboutExit != null) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW else Maneuver.TYPE_ROUNDABOUT_ENTER_CCW
             Turn.FERRY -> Maneuver.TYPE_FERRY_BOAT; Turn.ARRIVE -> Maneuver.TYPE_DESTINATION
         }
-        return Maneuver.Builder(type).setIcon(icon(Icons.turn(st.turn, st.roundaboutExit, 128, Icons.TEXT))).apply {
+        return Maneuver.Builder(type).setIcon(icon(Icons.turn(st.turn, st.roundaboutExit, 128, card.ink))).apply {
             if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(st.roundaboutExit!!.coerceAtLeast(1))
         }.build()
     }
@@ -106,7 +106,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         if (st.road.isNotBlank()) setRoad(st.road)
         if (lanes != null && lanes.lanes.size <= 8) {
             for (l in lanes.lanes) addLane(CarLane.Builder().apply { for (a in l.arrows.ifEmpty { listOf(LaneArrow.STRAIGHT) }) addDirection(LaneDirection.create(shape(a), l.good && (l.use == null || a == l.use))) }.build())
-            setLanesImage(icon(Icons.lanes(lanes.lanes, 96)))
+            setLanesImage(icon(Icons.lanes(lanes.lanes, 96, card.signal, card.dim)))
         }
     }.build()
 
@@ -115,6 +115,9 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         LaneArrow.STRAIGHT -> LaneDirection.SHAPE_STRAIGHT; LaneArrow.SLIGHT_RIGHT -> LaneDirection.SHAPE_SLIGHT_RIGHT; LaneArrow.RIGHT -> LaneDirection.SHAPE_NORMAL_RIGHT
         LaneArrow.SHARP_RIGHT -> LaneDirection.SHAPE_SHARP_RIGHT; LaneArrow.UTURN -> LaneDirection.SHAPE_U_TURN_LEFT
     }
+
+    /** L'hôte écrit en clair : sa carte de guidage garde la version sombre du thème. */
+    private val card get() = Skin.of(fr.ynosnava.nova.data.Settings.now.look, true)
 
     private fun zoom(plus: Boolean): Action = Action.Builder().setIcon(icon(Icons.zoom(96, plus)))
         .setOnClickListener { renderer.zoom(if (plus) ZOOM_STEP else -ZOOM_STEP) }.build()
@@ -129,7 +132,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         } else strip.addAction(Action.Builder().setTitle(if (g?.arrived == true) "Terminer" else "Arrêter").setOnClickListener { NavSession.stop() }.build())
         if (s != null && g?.arrived != true) strip.addAction(Action.Builder().setTitle("Itinéraires").setOnClickListener { screenManager.push(OthersScreen(carContext, renderer)) }.build())
         if (!renderer.following) strip.addAction(Action.Builder().setTitle("Recentrer").setOnClickListener { renderer.recenter(); invalidate() }.build())
-        val t = NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(Icons.PANEL, Icons.PANEL))
+        val t = NavigationTemplate.Builder().setActionStrip(strip.build()).setBackgroundColor(CarColor.createCustom(card.panel, card.panel))
         // Une action de carte n'a droit qu'à une icône ; l'hôte les range lui-même au bord.
         if (carContext.carAppApiLevel >= 2) t.setMapActionStrip(ActionStrip.Builder().addAction(zoom(true)).addAction(zoom(false)).build())
         if (s == null) return t.build()

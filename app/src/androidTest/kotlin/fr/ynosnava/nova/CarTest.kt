@@ -75,6 +75,18 @@ class CarTest {
         assertTrue(t.destinationTravelEstimate!!.remainingTimeSeconds > 3600)
         val h = NavSession.state.value!!.hazards.first { it.start > 4000 }
         drive(h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("23-voiture-zone")
+        for (l in listOf(Look.FAIRPHONE, Look.PAPIER)) for (t in listOf(fr.ynosnava.nova.data.Theme.NIGHT, fr.ynosnava.nova.data.Theme.DAY)) {
+            fr.ynosnava.nova.data.Settings.update { it.copy(look = l, theme = t) }; Thread.sleep(6000); shot("44-voiture-$l-$t")
+        }
+        // Une image à la place de la flèche : elle passe aussi sur l'écran de la voiture.
+        val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val art = android.graphics.Bitmap.createBitmap(600, 900, android.graphics.Bitmap.Config.ARGB_8888).also { b -> android.graphics.Canvas(b).apply {
+            val q = android.graphics.Paint(1); q.color = 0xFFE5484D.toInt(); drawRoundRect(120f, 40f, 480f, 860f, 130f, 130f, q); q.color = 0xFF1C2020.toInt(); drawRoundRect(170f, 220f, 430f, 380f, 50f, 50f, q); drawRoundRect(170f, 640f, 430f, 740f, 40f, 40f, q) } }
+        val f = java.io.File(ctx.cacheDir, "auto.png").also { it.outputStream().use { o -> art.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) } }
+        val v = fr.ynosnava.nova.map.Cursor.import(ctx, android.net.Uri.fromFile(f))
+        fr.ynosnava.nova.data.Settings.update { it.copy(arrowImage = v) }; Thread.sleep(3000); shot("47-voiture-image")
+        fr.ynosnava.nova.data.Settings.update { it.copy(arrowImage = 0) }
+        fr.ynosnava.nova.data.Settings.update { it.copy(look = Look.NOVA, theme = fr.ynosnava.nova.data.Theme.NIGHT) }; Thread.sleep(3000)
 
         // La flèche avance sans à-coup : image après image, jamais un bond.
         val car = fr.ynosnava.nova.map.NovaMapDebug.car!!

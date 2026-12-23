@@ -11,8 +11,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,23 +35,32 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.ynosnava.nova.R
 import fr.ynosnava.nova.core.LegKind
+import fr.ynosnava.nova.core.Look
+import fr.ynosnava.nova.core.Skin
 import fr.ynosnava.nova.core.Turn
 import fr.ynosnava.nova.map.Icons
 
-/** La charte YnosNava, reprise du site du homelab. */
+/** Les couleurs du thème choisi. Les changer redessine tout l'écran. */
 object Nova {
-    val Void = Color(0xFF090A10)
-    val Panel = Color(0xFF121420)
-    val Raised = Color(0xFF1A1D2C)
-    val Line = Color(0x17FFFFFF)
-    val LineStrong = Color(0x2EFFFFFF)
-    val Signal = Color(0xFF22D3EE)
-    val Online = Color(0xFF4ADE80)
-    val Offline = Color(0xFFFB7185)
-    val Warn = Color(0xFFF5B544)
-    val Ink = Color(0xFFEEF0F6)
-    val Muted = Color(0xFF9A9EB5)
-    val OnSignal = Color(0xFF04222A)
+    var skin by mutableStateOf(Skin.of(Look.NOVA, true))
+        private set
+    fun wear(value: Skin) { if (value !== skin) { Icons.skin = value; skin = value } }
+    val Void get() = Color(skin.void)
+    val Panel get() = Color(skin.panel)
+    val Raised get() = Color(skin.raised)
+    val Line get() = if (skin.light) Color(0x1F000000) else Color(0x17FFFFFF)
+    val LineStrong get() = if (skin.light) Color(0x3D000000) else Color(0x2EFFFFFF)
+    /** Textes et traits d'accent. */
+    val Signal get() = Color(skin.signal)
+    /** Fond des boutons pleins et des choix actifs, et ce qui s'écrit dessus. */
+    val Fill get() = Color(skin.fill)
+    val OnFill get() = Color(skin.onFill)
+    val Online get() = Color(skin.online)
+    val Offline get() = Color(skin.offline)
+    val Warn get() = Color(skin.warn)
+    val Ink get() = Color(skin.ink)
+    val Muted get() = Color(skin.muted)
+    val Over get() = Color(skin.over)
     val Mono = FontFamily(Font(R.font.jetbrains_mono_medium, FontWeight.Medium), Font(R.font.jetbrains_mono_extrabold, FontWeight.ExtraBold))
     val Sans = FontFamily(Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium), Font(R.font.inter_semibold, FontWeight.SemiBold))
     val Card = RoundedCornerShape(14.dp)
@@ -57,10 +70,10 @@ object Nova {
 @Composable
 fun NovaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = darkColorScheme(
-            primary = Nova.Signal, onPrimary = Nova.OnSignal, secondary = Nova.Online, background = Nova.Void, onBackground = Nova.Ink,
+        colorScheme = (if (Nova.skin.light) lightColorScheme() else darkColorScheme()).copy(
+            primary = Nova.Signal, onPrimary = Nova.Panel, secondary = Nova.Online, background = Nova.Void, onBackground = Nova.Ink,
             surface = Nova.Panel, onSurface = Nova.Ink, surfaceVariant = Nova.Raised, onSurfaceVariant = Nova.Muted, outline = Nova.LineStrong, error = Nova.Offline,
-            surfaceContainerHigh = Nova.Panel, surfaceContainerHighest = Nova.Raised, primaryContainer = Color(0xFF0C4753), onPrimaryContainer = Nova.Ink,
+            surfaceContainerHigh = Nova.Panel, surfaceContainerHighest = Nova.Raised, primaryContainer = Nova.Fill, onPrimaryContainer = Nova.OnFill,
         ),
     ) { androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides TextStyle(fontFamily = Nova.Sans, color = Nova.Ink, fontSize = 15.sp), content = content) }
 }
@@ -80,15 +93,15 @@ fun Modifier.panel(border: Color = Nova.Line) = clip(Nova.Card).background(Nova.
 fun Action(label: String, modifier: Modifier = Modifier, filled: Boolean = false, color: Color = Nova.Signal, enabled: Boolean = true, onClick: () -> Unit) {
     val shade = if (enabled) color else Nova.Muted
     Box(
-        modifier.heightIn(min = 48.dp).clip(Nova.Button).background(if (filled && enabled) shade else Nova.Raised)
+        modifier.heightIn(min = 48.dp).clip(Nova.Button).background(if (filled && enabled) (if (color == Nova.Signal) Nova.Fill else shade) else Nova.Raised)
             .border(BorderStroke(1.dp, if (filled) Color.Transparent else shade.copy(alpha = .45f)), Nova.Button).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Mono(label, color = if (filled && enabled) Nova.OnSignal else shade, size = 14.sp, bold = filled) }
+    ) { Mono(label, color = if (filled && enabled) Nova.OnFill else shade, size = 14.sp, bold = filled) }
 }
 
 @Composable
 fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
-    modifier.heightIn(min = 40.dp).clip(Nova.Button).background(if (on) Nova.Signal.copy(alpha = .16f) else Color.Transparent)
+    modifier.heightIn(min = 40.dp).clip(Nova.Button).background(if (on) Nova.Fill.copy(alpha = if (Nova.skin.light) .4f else .16f) else Color.Transparent)
         .border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Button).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
     contentAlignment = Alignment.Center,
 ) { Body(label, color = if (on) Nova.Signal else Nova.Ink, size = 13.sp, weight = FontWeight.Medium, lines = 1) }

@@ -40,7 +40,7 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
         if (s.route.mode == TravelMode.CAR && g != null) {
             if (sign != null && g.nextDistance < (if (limit >= 90) 2000 else 500)) { Spacer(Modifier.height(8.dp)); RoadSign(sign) }
             g.hazard?.let { Spacer(Modifier.height(8.dp)); RadarStrip(it) }
-            g.nextToll?.takeIf { it < 3000 }?.let { Spacer(Modifier.height(8.dp)); Strip("Péage", formatDistance(it), Color.White) }
+            g.nextToll?.takeIf { it < 3000 }?.let { Spacer(Modifier.height(8.dp)); Strip("Péage", formatDistance(it), Nova.Ink) }
         }
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
@@ -99,14 +99,14 @@ private fun Banner(s: NavState) {
 @Composable
 private fun LaneRow(lanes: List<Lane>) {
     val h = with(LocalDensity.current) { 46.dp.roundToPx() }
-    val bmp = remember(lanes, h) { Icons.lanes(lanes, h).asImageBitmap() }
+    val bmp = remember(lanes, h, Nova.skin) { Icons.lanes(lanes, h).asImageBitmap() }
     Image(bmp, "Voie à suivre : " + lanes.mapIndexedNotNull { i, l -> if (l.good) "${i + 1}" else null }.joinToString(", ") + " sur ${lanes.size}", Modifier.height(46.dp))
 }
 
 /** La direction à prendre : une carte de l'appli, au liseré bleu sur autoroute, jaune ailleurs. */
 @Composable
 fun RoadSign(sign: Sign) {
-    val accent = Color(if (sign.isMotorway) Icons.MOTORWAY else Icons.ROAD)
+    val accent = Color(if (sign.isMotorway) Nova.skin.motorway else Nova.skin.road)
     Row(Modifier.panel(accent.copy(alpha = .5f)).height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(5.dp).fillMaxHeight().background(accent))
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
@@ -120,7 +120,7 @@ fun RoadSign(sign: Sign) {
 }
 
 @Composable
-fun RadarStrip(distance: Double) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, Color(Icons.POLICE_LIGHT).copy(alpha = .8f), Nova.Button).padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).semantics(mergeDescendants = true) { contentDescription = "Zone radar" }, verticalAlignment = Alignment.CenterVertically) {
+fun RadarStrip(distance: Double) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, Color(Nova.skin.police).copy(alpha = .8f), Nova.Button).padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).semantics(mergeDescendants = true) { contentDescription = "Zone radar" }, verticalAlignment = Alignment.CenterVertically) {
     val size = with(LocalDensity.current) { 30.dp.roundToPx() }
     Image(remember(size) { Icons.radar(size).asImageBitmap() }, null, Modifier.size(30.dp))
     Spacer(Modifier.width(10.dp)); Mono(if (distance > 0) formatDistance(distance) else "En cours", size = 15.sp)
@@ -174,7 +174,7 @@ fun OthersCard(vm: NovaViewModel, s: NavState, modifier: Modifier) = Column(modi
 
 @Composable
 private fun Choice(tag: String?, r: Route, time: Double, length: Double, gap: Int?, on: Boolean, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Signal.copy(alpha = .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+    Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Fill.copy(alpha = if (Nova.skin.light) .3f else .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
         Mono(formatDuration(time), size = 18.sp)

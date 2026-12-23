@@ -92,7 +92,7 @@ class CoreTest {
         assertEquals("#ffbe00", Rails.onDark("#ffbe00")); assertTrue(Rails.onDark("#640082") != "#640082")
         assertTrue(Rails.darkText("#ffbe00")); assertFalse(Rails.darkText("#640082"))
         assertTrue("ligne-T3a" in Rails.badges(t)); assertTrue("[2.310000,48.810000]" in Rails.lines(t, true))
-        assertTrue("ORTHOPHOTOS" in MapStyle.json(true, true)); assertFalse("ORTHOPHOTOS" in MapStyle.json(true))
+        assertTrue("ORTHOPHOTOS" in MapStyle.json(Skin.of(Look.PAPIER, false), true)); assertFalse("ORTHOPHOTOS" in MapStyle.json(Skin.of(Look.NOVA, true)))
     }
 
     @Test fun `la route est lue en entier`() {
@@ -203,14 +203,18 @@ class CoreTest {
         val all = Fuels.stations("[" + listOf(
             st(1, 48.81, """"gplc_prix":0.999,"gplc_maj":"2026-12-22T07:32:00+00:00","e10_prix":1.924,"e10_maj":"2026-12-22T07:32:00+00:00""""),
             st(2, 48.82, """"gplc_prix":0.899,"gplc_maj":"2026-08-31T07:32:00+00:00""""),
-            st(3, 48.83, """"gplc_prix":null,"carburants_rupture_temporaire":"E85;GPLc","e10_prix":1.8,"e10_maj":"2026-12-21T07:32:00+00:00""""),
+            st(3, 48.83, """"gplc_prix":null,"carburants_rupture_temporaire":"E85;GPLc","gplc_rupture_debut":"2026-12-07T07:19:46+00:00","e10_prix":1.8,"e10_maj":"2026-12-21T07:32:00+00:00""""),
             st(4, 48.84, """"gazole_prix":2.1"""), st(5, 45.0, """"gplc_prix":0.5,"gplc_maj":"2026-12-22T07:32:00+00:00""""),
         ).joinToString(",") + "]")
         assertEquals("1,924", all[0].price(Fuel.E10)); assertNull(all[3].price(Fuel.GPL)); assertEquals(setOf(Fuel.E85, Fuel.GPL), all[2].out)
         val pins = Fuels.pins(all, setOf(Fuel.E10, Fuel.GPL), LatLon(48.0, 2.0), LatLon(49.0, 3.0), java.time.LocalDate.of(2026, 12, 22))
-        assertEquals(listOf("1" to Fuel.GPL, "2" to Fuel.GPL, "3" to Fuel.E10), pins.map { it.station.id to it.fuel })
+        assertEquals(listOf("1" to Fuel.GPL, "2" to Fuel.GPL, "3" to Fuel.GPL), pins.map { it.station.id to it.fuel })
         // Le prix d'août est plus bas, mais trop vieux pour être sacré.
-        assertEquals(listOf(true, false, true), pins.map { it.cheapest })
+        assertEquals(listOf(true, false, false), pins.map { it.cheapest })
+        // Une cuve vide reste sur la carte : c'est le cas de la plupart des Total qui vendent du GPL.
+        assertNull(pins[2].price); assertEquals("Rupture", pins[2].label); assertEquals("2026-12-07", all[2].outSince[Fuel.GPL])
+        assertEquals(Fuel.E10, Fuels.pins(all, setOf(Fuel.E10, Fuel.GPL), LatLon(48.0, 2.0), LatLon(49.0, 3.0), java.time.LocalDate.of(2028, 1, 1)).last().fuel)
+        assertEquals(Fuel.E10, Fuels.pins(all, setOf(Fuel.E10), LatLon(48.0, 2.0), LatLon(49.0, 3.0)).last().fuel)
         assertEquals(listOf(PriceLevel.LOW, PriceLevel.MID, PriceLevel.MID, PriceLevel.HIGH), listOf(0.999, 1.0, 1.099, 1.1).map { Fuel.GPL.range.level(it) })
         assertEquals(1.05, Fuel.parsePrice("1,05 €")!!, 0.0); assertNull(Fuel.parsePrice("1,")?.takeIf { it != 1.0 }); assertNull(Fuel.parsePrice("abc")); assertNull(Fuel.parsePrice("105"))
         assertTrue(Fuel.entries.all { it.range.green < it.range.red })
@@ -317,6 +321,6 @@ class CoreTest {
     }
 
     @Test fun `le style de carte est un JSON complet`() {
-        for (night in listOf(true, false)) { val s = parse(MapStyle.json(night)); assertEquals("8", s.str("version")); assertTrue(s.arr("layers").size > 20) }
+        for (look in Look.entries) for (night in listOf(true, false)) { val s = parse(MapStyle.json(Skin.of(look, night))); assertEquals("8", s.str("version")); assertTrue(s.arr("layers").size > 20) }
     }
 }
