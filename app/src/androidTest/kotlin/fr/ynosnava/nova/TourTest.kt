@@ -130,7 +130,7 @@ class TourTest {
             drive(r, lane - 420, lane - 300, 25.0); Thread.sleep(6000); shot("05-voies")
             val t = r.tolls.first(); drive(r, t - 1300, t - 1200, 33.0); Thread.sleep(6000); shot("06-peage")
             val h = NavSession.state.value!!.hazards.first { it.start > 3000 }; drive(r, h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("07-zone")
-            for (l in Look.entries) for (t in listOf(Theme.NIGHT, Theme.DAY)) { ui { Settings.update { it.copy(look = l, theme = t) } }; Thread.sleep(6000); shot("40-trajet-$l-$t") }
+            for (l in Look.entries.dropLast(1)) for (t in listOf(Theme.NIGHT, Theme.DAY)) { ui { Settings.update { it.copy(look = l, theme = t) } }; Thread.sleep(6000); shot("40-trajet-$l-$t") }
             ui { Settings.update { it.copy(look = Look.NOVA, theme = Theme.NIGHT) } }
             assertTrue(NavSession.state.value!!.guidance!!.hazard != null)
             // Un écart : l'itinéraire doit se recalculer seul.
@@ -169,10 +169,17 @@ class TourTest {
             assertTrue("proportions ${got.width}×${got.height}", got.height == 100 && got.width == 50 && android.graphics.Color.alpha(got.getPixel(0, 0)) < 40 && android.graphics.Color.alpha(got.getPixel(25, 60)) == 255)
             ui { vm.settings(fr.ynosnava.nova.ui.Tab.LOOK) }; Thread.sleep(1500); shot("45-apparence")
             ui { Settings.update { it.copy(arrowImage = version, arrowColor = 0xFFF062A8.toInt()) } }; Thread.sleep(1500); shot("46-apparence-image")
-            for (l in Look.entries.drop(1)) for (t in listOf(Theme.NIGHT, Theme.DAY)) {
+            for (l in listOf(Look.FAIRPHONE, Look.PAPIER)) for (t in listOf(Theme.NIGHT, Theme.DAY)) {
                 ui { vm.home(); Settings.update { it.copy(look = l, theme = t) }; NovaMapDebug.last?.center(paris, 11.5) }; Thread.sleep(6000); shot("41-accueil-$l-$t")
                 ui { vm.settings(fr.ynosnava.nova.ui.Tab.LOOK) }; Thread.sleep(1500); shot("42-reglages-$l-$t")
             }
+            // Le thème personnel : trois couleurs, puis tout l'écran suit.
+            for ((n, c) in listOf("violet" to CustomColors(0xFFEFE6FF.toInt(), 0xFF1B1030.toInt(), 0xFFFF7AB8.toInt()), "moyen" to CustomColors(0xFFBFD8C2.toInt(), 0xFF6B7280.toInt(), 0xFFFFD43B.toInt()))) for (t in listOf(Theme.NIGHT, Theme.DAY)) {
+                ui { vm.home(); Settings.update { it.copy(look = Look.CUSTOM, theme = t, custom = c) } }; Thread.sleep(5000); shot("48-perso-$n-$t")
+                ui { vm.settings(fr.ynosnava.nova.ui.Tab.LOOK) }; Thread.sleep(1200); shot("49-perso-reglages-$n-$t")
+            }
+            ui { Settings.init(act) }; assertTrue("couleurs gardées", Settings.now.custom.accent == 0xFFFFD43B.toInt() && Settings.now.look == Look.CUSTOM)
+            ui { Settings.update { it.copy(look = Look.PAPIER, theme = Theme.DAY) } }
             val dry = vm.stations.first { Fuel.GPL in it.out && Fuel.E10 in it.prices }
             ui { vm.home(); vm.station = dry }; Thread.sleep(1500); shot("43-rupture"); ui { vm.station = null }
             ui { Settings.init(act) }; assertTrue("thème gardé", Settings.now.arrowImage == version && Settings.now.arrowColor == 0xFFF062A8.toInt() && Settings.now.look == Look.PAPIER && Settings.now.theme == Theme.DAY)

@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val prefs by Settings.prefs.collectAsStateWithLifecycle()
             val dark = LocalConfiguration.current.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
-            Nova.wear(Skin.of(prefs.look, when (prefs.theme) { Theme.NIGHT -> true; Theme.DAY -> false; Theme.AUTO -> dark }))
+            Nova.wear(prefs.skin(when (prefs.theme) { Theme.NIGHT -> true; Theme.DAY -> false; Theme.AUTO -> dark }))
             val light = Nova.skin.light
             // L'heure et la batterie s'écrivent en sombre sur un thème clair.
             LaunchedEffect(light) { val s = if (light) SystemBarStyle.light(0, 0) else SystemBarStyle.dark(0); enableEdgeToEdge(s, s) }

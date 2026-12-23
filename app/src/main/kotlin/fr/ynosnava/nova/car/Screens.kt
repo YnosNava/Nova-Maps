@@ -117,7 +117,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
     }
 
     /** L'hôte écrit en clair : sa carte de guidage garde la version sombre du thème. */
-    private val card get() = Skin.of(fr.ynosnava.nova.data.Settings.now.look, true)
+    private val card get() = fr.ynosnava.nova.data.Settings.now.skin(true).takeIf { !it.light } ?: Skin.of(Look.NOVA, true)
 
     private fun zoom(plus: Boolean): Action = Action.Builder().setIcon(icon(Icons.zoom(96, plus)))
         .setOnClickListener { renderer.zoom(if (plus) ZOOM_STEP else -ZOOM_STEP) }.build()

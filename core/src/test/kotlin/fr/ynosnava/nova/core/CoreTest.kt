@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Duration
@@ -196,6 +197,17 @@ class CoreTest {
         assertEquals("1 h 05", formatDuration(3900.0)); assertEquals("2 h", formatDuration(7200.0))
         assertEquals("2 kilomètres et demi", speakDistance(2500.0)); assertEquals("1 kilomètre et demi", speakDistance(1500.0))
         assertEquals("Trafic coupé\nReprise à 18h", plain("<p>Trafic coup&eacute;</p><p>Reprise &agrave; 18h</p>"))
+    }
+
+    @Test fun `le theme choisi reste lisible, comme sur le site`() {
+        fun all(s: Skin) = listOf(s.void, s.panel, s.raised, s.signal, s.fill, s.onFill, s.online, s.offline, s.warn, s.ink, s.muted, s.dim, s.motorway, s.road, s.route, s.routeCasing, s.alt, s.altCasing, s.lowBack, s.midBack, s.highBack, s.over, s.police, s.shieldA, s.shieldN, s.shieldD).joinToString(" ") { "#%06x".format(it and 0xFFFFFF) } + " | " + with(s.map) { listOf(land, park, built, water, building, casing, minor, secondary, primary, motorwayRoad, path, rail, text, label, halo, waterText, border).joinToString(" ") }
+        val c = CustomColors(0xFFE8F0FF.toInt(), 0xFF6B7280.toInt(), 0xFFFF7AB8.toInt())
+        assertEquals("#6b7280 #5c626e #4d525c #fff8fb #ff7ab8 #14181a #f2fcf4 #fff9f9 #fef8ef #ffffff #f6f7f7 #9fa3ac #f4f8fe #fcf8e9 #ff7ab8 #592b40 #3f68d6 #b4c8ff #1c3022 #302b18 #351f1d #766972 #f4f7ff #f6f9ff #fff6f6 #fcf8e9 | #6b7280 #697d78 #6f7684 #5f7f96 #777d8a #3b3f46 #7d838f #898e99 #979ca6 #a9adb5 #898e99 #868b97 #ffffff #f6f7f7 #464a53 #cbdee7 #9fa3ac", all(Skin.of(Look.CUSTOM, true, c)))
+        assertEquals("#e8f0ff #f5f8ff #dce4f2 #8e4c6c #ff7ab8 #14181a #1f733c #ae2f3a #8d5802 #1c1d1f #62646c #a1a6b1 #2a62bd #806000 #ff7ab8 #592b40 #2450d8 #14308a #e9f6ec #fbf5dc #fdebec #eed8e0 #1746c8 #2a62bd #b52a3a #7a5c00 | #e8f0ff #c2decf #e2eaf8 #a8d1ed #d8dfed #bbc2ce #fcfdff #ffffff #d0d7e4 #bfc6d2 #bfc6d2 #c3cad7 #1c1d1f #62646c #f6f9ff #2e759a #a1a6b1", all(Skin.of(Look.CUSTOM, false, c)))
+        assertSame(Skin.of(Look.CUSTOM, true, c), Skin.of(Look.CUSTOM, true, c.copy()))
+        val r = java.util.Random(7)
+        repeat(3000) { val s = Skin.of(Look.CUSTOM, false, CustomColors(light = r.nextInt() or 0xFF000000.toInt(), accent = r.nextInt() or 0xFF000000.toInt()))
+            for ((a, g) in listOf(s.ink to s.raised, s.ink to s.panel, s.signal to s.raised, s.muted to s.panel, s.onFill to s.fill, s.lowInk to s.lowBack, s.online to s.panel, s.offline to s.over)) assertTrue(CustomSkin.contrast(a, g) >= 4.45) }
     }
 
     @Test fun `carburants et adresses`() {

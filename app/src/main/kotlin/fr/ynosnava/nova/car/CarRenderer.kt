@@ -56,7 +56,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         this.owner = owner
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
         owner.lifecycleScope.launch {
-            launch { Settings.prefs.map { listOf(it.look, it.theme, fr.ynosnava.nova.map.Cursor(it)) }.distinctUntilChanged().collect { refreshTheme() } }
+            launch { Settings.prefs.map { listOf(it.look, it.theme, it.custom, fr.ynosnava.nova.map.Cursor(it)) }.distinctUntilChanged().collect { refreshTheme() } }
             combine(NavSession.state, NavSession.freeDrive, LocationSource.fix) { _, _, _ -> }.collect { update() }
         }
     }
@@ -99,7 +99,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
 
     fun refreshTheme() {
         val night = when (Settings.now.theme) { fr.ynosnava.nova.data.Theme.DAY -> false; fr.ynosnava.nova.data.Theme.NIGHT -> true; else -> carContext.isDarkMode }
-        skin = Skin.of(Settings.now.look, night)
+        skin = Settings.now.skin(night)
         stage?.let { it.map.setCursor(fr.ynosnava.nova.map.Cursor(Settings.now)); it.map.setLook(skin); it.hud.skin = skin; it.hud.invalidate() }
     }
 

@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -300,10 +301,20 @@ private fun CarTab(prefs: Prefs) {
 @Composable
 private fun LookTab(prefs: Prefs) {
         Section("Couleurs")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Look.entries.forEach { l -> LookCard(l, prefs.look == l, Modifier.weight(1f)) { Settings.update { it.copy(look = l) } } } }
-        Spacer(Modifier.height(10.dp))
+        for (two in Look.entries.chunked(2)) Row(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { two.forEach { l -> LookCard(prefs.copy(look = l), prefs.look == l, Modifier.weight(1f)) { Settings.update { it.copy(look = l) } } } }
+        Spacer(Modifier.height(2.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Theme.entries.forEach { t -> Chip(t.label, prefs.theme == t) { Settings.update { it.copy(theme = t) } } } }
         Body(if (prefs.look == Look.NOVA) "En clair, Nova éclaircit la carte et garde ses panneaux sombres. Auto suit le téléphone, ou la voiture." else "Auto suit le téléphone, ou la voiture.", Modifier.padding(top = 8.dp), color = Nova.Muted, size = 13.sp)
+
+        if (prefs.look == Look.CUSTOM) {
+            fun mine(change: (CustomColors) -> CustomColors) = Settings.update { it.copy(custom = change(it.custom)) }
+            Spacer(Modifier.height(8.dp))
+            ColorSetting("Fond en clair", prefs.custom.light) { c -> mine { it.copy(light = c) } }
+            ColorSetting("Fond en sombre", prefs.custom.dark) { c -> mine { it.copy(dark = c) } }
+            ColorSetting("Accent", prefs.custom.accent) { c -> mine { it.copy(accent = c) } }
+            Body("L'appli déduit les panneaux, les textes et la carte de ces trois couleurs, et les ajuste pour qu'ils restent lisibles.", Modifier.padding(top = 6.dp), color = Nova.Muted, size = 13.sp)
+            if (prefs.custom != CustomColors()) { Spacer(Modifier.height(10.dp)); Action("Couleurs de départ", color = Nova.Muted) { mine { CustomColors() } } }
+        }
 
         Section("Flèche")
         val context = LocalContext.current
@@ -345,24 +356,52 @@ private fun LookTab(prefs: Prefs) {
             for ((name, c) in ARROWS) Box(Modifier.size(40.dp).clip(CircleShape).background(Color(c)).border(if (prefs.arrowColor == c) 3.dp else 1.dp, if (prefs.arrowColor == c) Nova.Ink else Nova.LineStrong, CircleShape)
                 .clickable { paint(c) }.semantics { contentDescription = name; selected = prefs.arrowColor == c })
         }
-        // Une couleur libre : la teinte, puis du plus sombre au plus clair.
-        val hsl = remember(prefs.arrowColor, Nova.skin) { FloatArray(3).also { androidx.core.graphics.ColorUtils.colorToHSL(prefs.arrowColor ?: Nova.skin.route, it) } }
-        var hue by remember(hsl) { mutableFloatStateOf(hsl[0]) }
-        var tone by remember(hsl) { mutableFloatStateOf(hsl[2].coerceIn(.1f, .95f)) }
-        fun mix() = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, hsl[1].coerceAtLeast(.75f), tone))
-        val tint = SliderDefaults.colors(thumbColor = Color(mix()), activeTrackColor = Color(mix()), inactiveTrackColor = Nova.Raised)
-        Spacer(Modifier.height(12.dp)); Body("Teinte", color = Nova.Muted, size = 13.sp)
-        Slider(hue, { hue = it }, valueRange = 0f..359f, onValueChangeFinished = { paint(mix()) }, colors = tint)
-        Body("Clarté", color = Nova.Muted, size = 13.sp)
-        Slider(tone, { tone = it }, valueRange = .1f..(.95f), onValueChangeFinished = { paint(mix()) }, colors = tint)
+        ColorSetting("Autre couleur", prefs.arrowColor ?: Nova.skin.route) { paint(it) }
+}
+
+/** Une couleur : sa pastille, son code, et trois réglettes une fois ouverte. */
+@Composable
+private fun ColorSetting(title: String, value: Int, onChange: (Int) -> Unit) {
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    val hsl = remember { FloatArray(3) }
+    var hue by remember { mutableFloatStateOf(0f) }
+    var vivid by remember { mutableFloatStateOf(0f) }
+    var tone by remember { mutableFloatStateOf(0f) }
+    fun mix() = androidx.core.graphics.ColorUtils.HSLToColor(floatArrayOf(hue, vivid, tone))
+    // Relire la valeur seulement si elle vient d'ailleurs : un gris perdrait sinon sa teinte sous le doigt.
+    var mine by remember { mutableStateOf<Int?>(null) }
+    if (mine != value) { androidx.core.graphics.ColorUtils.colorToHSL(value, hsl); if (hsl[1] > .01f) hue = hsl[0]; vivid = hsl[1]; tone = hsl[2]; mine = value }
+    fun send(c: Int) { mine = c; onChange(c) }
+    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(36.dp).clip(CircleShape).background(Color(if (open) mix() else value)).border(1.dp, Nova.LineStrong, CircleShape))
+        Body(title, Modifier.weight(1f).padding(start = 12.dp), weight = FontWeight.Medium)
+        Body(if (open) "Fermer" else "Modifier", color = Nova.Signal, size = 14.sp)
+    }
+    if (!open) return
+    val paint = SliderDefaults.colors(thumbColor = Nova.Signal, activeTrackColor = Nova.Signal, inactiveTrackColor = Nova.Raised)
+    for ((name, get, set) in listOf(Triple("Teinte", hue / 359f) { v: Float -> hue = v * 359f }, Triple("Vivacité", vivid) { v: Float -> vivid = v }, Triple("Clarté", tone) { v: Float -> tone = v })) {
+        Body(name, color = Nova.Muted, size = 13.sp)
+        Slider(get, set, Modifier.semantics { contentDescription = "$title, $name" }, onValueChangeFinished = { send(mix()) }, colors = paint)
+    }
+    val code = "#%06X".format(value and 0xFFFFFF)
+    var typed by remember(code) { mutableStateOf(code) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Body("Code", color = Nova.Muted, size = 13.sp); Spacer(Modifier.width(10.dp))
+        BasicTextField(typed, { t ->
+            typed = t.take(7)
+            Regex("#?([0-9a-fA-F]{6})").matchEntire(typed.trim())?.let { onChange(it.groupValues[1].toInt(16) or 0xFF000000.toInt()) }
+        }, Modifier.width(130.dp).clip(Nova.Button).background(Nova.Panel).border(1.dp, Nova.LineStrong, Nova.Button).padding(horizontal = 12.dp, vertical = 12.dp).semantics { contentDescription = "$title, code" },
+            singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 15.sp, fontFamily = Nova.Mono), cursorBrush = SolidColor(Nova.Signal))
+    }
+    Spacer(Modifier.height(10.dp))
 }
 
 private val ARROWS = listOf("Cyan" to 0xFF22D3EE, "Vert clair" to 0xFFCFF049, "Vert" to 0xFF35B56A, "Bleu" to 0xFF3B82F6, "Violet" to 0xFF9B6BF2, "Rose" to 0xFFF062A8, "Rouge" to 0xFFE5484D, "Orange" to 0xFFF59E42, "Jaune" to 0xFFFFD43B, "Blanc" to 0xFFFFFFFF, "Noir" to 0xFF1C2020).map { (n, c) -> n to c.toInt() }
 
 /** Un thème, montré à ses propres couleurs : un bout de carte et un bouton. */
 @Composable
-private fun LookCard(look: Look, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val k = Skin.of(look, Nova.skin.night)
+private fun LookCard(prefs: Prefs, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val k = prefs.skin(Nova.skin.night)
     fun c(v: Int) = Color(v)
     fun c(s: String) = Color(android.graphics.Color.parseColor(s))
     Column(modifier.clip(Nova.Card).background(c(k.panel)).border(if (on) 2.dp else 1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).semantics { selected = on; role = androidx.compose.ui.semantics.Role.RadioButton }) {
@@ -375,7 +414,7 @@ private fun LookCard(look: Look, on: Boolean, modifier: Modifier, onClick: () ->
             road(c(k.routeCasing), at(.3f, 58f), at(.42f, 8f), 8f); road(c(k.route), at(.3f, 58f), at(.42f, 8f), 5f)
         }
         Row(Modifier.padding(horizontal = 9.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-            Body(look.label, Modifier.weight(1f), color = c(k.ink), size = 13.sp, weight = FontWeight.SemiBold, lines = 1)
+            Body(prefs.look.label, Modifier.weight(1f), color = c(k.ink), size = 13.sp, weight = FontWeight.SemiBold, lines = 1)
             Box(Modifier.size(14.dp).clip(Nova.Button).background(c(k.fill)))
         }
     }

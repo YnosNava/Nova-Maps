@@ -6,6 +6,8 @@ import fr.ynosnava.nova.core.Fuel
 import fr.ynosnava.nova.core.LatLon
 import fr.ynosnava.nova.core.LegKind
 import fr.ynosnava.nova.core.Look
+import fr.ynosnava.nova.core.CustomColors
+import fr.ynosnava.nova.core.Skin
 import fr.ynosnava.nova.core.Pace
 import fr.ynosnava.nova.core.Place
 import fr.ynosnava.nova.core.PriceRange
@@ -21,6 +23,8 @@ data class Prefs(
     /** Les couleurs, puis leur version sombre ou claire. */
     val look: Look = Look.NOVA,
     val theme: Theme = Theme.NIGHT,
+    /** Les trois couleurs du thème personnel. */
+    val custom: CustomColors = CustomColors(),
     /** La couleur de la flèche ; null : celle du thème. */
     val arrowColor: Int? = null,
     /** Une image importée la remplace ; sa date sert de version. 0 : aucune. */
@@ -52,6 +56,7 @@ data class Prefs(
     val work: Place? = null,
     val recents: List<Place> = emptyList(),
 ) {
+    fun skin(night: Boolean): Skin = Skin.of(look, night, custom)
     fun range(f: Fuel): PriceRange = ranges[f] ?: f.range
     val hasRelay: Boolean get() = relay.startsWith("https://") && relayPass.isNotBlank()
     val hasPrim: Boolean get() = hasRelay || primKey.isNotBlank()
@@ -74,6 +79,7 @@ object Settings {
         flow.value = Prefs(
             look = pick(store.getString("look", null), Look.NOVA),
             theme = pick(store.getString("theme", null), Theme.NIGHT),
+            custom = CustomColors().let { d -> CustomColors(store.getInt("customLight", d.light), store.getInt("customDark", d.dark), store.getInt("customAccent", d.accent)) },
             arrowColor = if (store.contains("arrowColor")) store.getInt("arrowColor", 0) else null,
             arrowImage = store.getLong("arrowImage", 0),
             arrowTurns = flag("arrowTurns", true),
@@ -110,7 +116,7 @@ object Settings {
         val p = change(flow.value)
         flow.value = p
         store.edit().apply {
-            putString("look", p.look.name); if (p.arrowColor == null) remove("arrowColor") else putInt("arrowColor", p.arrowColor); putLong("arrowImage", p.arrowImage); putBoolean("arrowTurns", p.arrowTurns); putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putString("fuels", p.fuels.joinToString(",") { it.name })
+            putString("look", p.look.name); putInt("customLight", p.custom.light); putInt("customDark", p.custom.dark); putInt("customAccent", p.custom.accent); if (p.arrowColor == null) remove("arrowColor") else putInt("arrowColor", p.arrowColor); putLong("arrowImage", p.arrowImage); putBoolean("arrowTurns", p.arrowTurns); putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
             Fuel.entries.forEach { f -> putString("range${f.name}", p.ranges[f]?.let { "${it.green} ${it.red}" }) }
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())

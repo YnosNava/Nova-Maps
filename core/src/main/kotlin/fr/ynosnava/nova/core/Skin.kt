@@ -1,7 +1,7 @@
 package fr.ynosnava.nova.core
 
 /** Un thème de couleurs. Écrit par themes.py avec son jumeau du site, js/themes.js : les deux doivent rester égaux. */
-enum class Look(val label: String) { NOVA("Nova"), FAIRPHONE("Fairphone"), PAPIER("Papier") }
+enum class Look(val label: String) { NOVA("Nova"), FAIRPHONE("Fairphone"), PAPIER("Papier"), CUSTOM("Le vôtre") }
 
 /**
  * Toutes les couleurs d'un écran, panneaux et carte. [signal] : textes et traits d'accent ; [fill] : boutons pleins ;
@@ -13,7 +13,7 @@ class Skin(
     val online: Int, val offline: Int, val warn: Int, val ink: Int, val muted: Int, val dim: Int,
     val motorway: Int, val road: Int, val route: Int, val routeCasing: Int, val alt: Int, val altCasing: Int,
     val lowBack: Int, val midBack: Int, val highBack: Int, val over: Int, val police: Int, val shieldA: Int,
-    val shieldN: Int, val shieldD: Int,
+    val shieldN: Int, val shieldD: Int, val lowInk: Int, val midInk: Int, val highInk: Int,
     val map: Map,
 ) {
     /** Les couleurs du fond de carte. */
@@ -25,10 +25,11 @@ class Skin(
     )
 
     companion object {
-        fun of(look: Look, night: Boolean): Skin = when (look) {
+        fun of(look: Look, night: Boolean, custom: CustomColors = CustomColors()): Skin = when (look) {
             Look.NOVA -> if (night) novaNight else novaDay
             Look.FAIRPHONE -> if (night) fairphoneNight else fairphoneDay
             Look.PAPIER -> if (night) papierNight else papierDay
+            Look.CUSTOM -> CustomSkin.of(custom, night)
         }
 
         private val novaNight = Skin(
@@ -39,7 +40,8 @@ class Skin(
             motorway = 0xFF6EA8FF.toInt(), road = 0xFFF2CC5B.toInt(), route = 0xFF22D3EE.toInt(), routeCasing = 0xFF06404B.toInt(),
             alt = 0xFF2450D8.toInt(), altCasing = 0xFF9DB8FF.toInt(), lowBack = 0xFF10291C.toInt(), midBack = 0xFF2A2413.toInt(),
             highBack = 0xFF2F151D.toInt(), over = 0xFF3A1420.toInt(), police = 0xFF7DA2FF.toInt(), shieldA = 0xFF9CC3FF.toInt(),
-            shieldN = 0xFFFF9DAB.toInt(), shieldD = 0xFFF2CC5B.toInt(),
+            shieldN = 0xFFFF9DAB.toInt(), shieldD = 0xFFF2CC5B.toInt(), lowInk = 0xFF4ADE80.toInt(), midInk = 0xFFF2CC5B.toInt(),
+            highInk = 0xFFFB7185.toInt(),
             map = Map(
                 land = "#0d0f17", park = "#0f1b1a", built = "#10131d", water = "#0a2230", building = "#161a27",
                 casing = "#07080d", minor = "#262b3c", secondary = "#343b52", primary = "#46506e", motorwayRoad = "#5f6d95",
@@ -55,7 +57,8 @@ class Skin(
             motorway = 0xFF6EA8FF.toInt(), road = 0xFFF2CC5B.toInt(), route = 0xFF22D3EE.toInt(), routeCasing = 0xFF06404B.toInt(),
             alt = 0xFF2450D8.toInt(), altCasing = 0xFF14308A.toInt(), lowBack = 0xFF10291C.toInt(), midBack = 0xFF2A2413.toInt(),
             highBack = 0xFF2F151D.toInt(), over = 0xFF3A1420.toInt(), police = 0xFF7DA2FF.toInt(), shieldA = 0xFF9CC3FF.toInt(),
-            shieldN = 0xFFFF9DAB.toInt(), shieldD = 0xFFF2CC5B.toInt(),
+            shieldN = 0xFFFF9DAB.toInt(), shieldD = 0xFFF2CC5B.toInt(), lowInk = 0xFF4ADE80.toInt(), midInk = 0xFFF2CC5B.toInt(),
+            highInk = 0xFFFB7185.toInt(),
             map = Map(
                 land = "#f3f5f8", park = "#d9ecdc", built = "#eceff4", water = "#a9d8e8", building = "#e0e4ec",
                 casing = "#c3c9d6", minor = "#ffffff", secondary = "#ffffff", primary = "#fdeeb8", motorwayRoad = "#f9c66b",
@@ -71,7 +74,8 @@ class Skin(
             motorway = 0xFF8FB6F5.toInt(), road = 0xFFE8CF6A.toInt(), route = 0xFFCFF049.toInt(), routeCasing = 0xFF3A4712.toInt(),
             alt = 0xFF3F68D6.toInt(), altCasing = 0xFFB4C8FF.toInt(), lowBack = 0xFF1C3022.toInt(), midBack = 0xFF302B18.toInt(),
             highBack = 0xFF351F1D.toInt(), over = 0xFF3D1F1F.toInt(), police = 0xFF8FB0FF.toInt(), shieldA = 0xFFA9C6FA.toInt(),
-            shieldN = 0xFFFFA9A2.toInt(), shieldD = 0xFFE8CF6A.toInt(),
+            shieldN = 0xFFFFA9A2.toInt(), shieldD = 0xFFE8CF6A.toInt(), lowInk = 0xFF7DDC8F.toInt(), midInk = 0xFFE8CF6A.toInt(),
+            highInk = 0xFFFF8F86.toInt(),
             map = Map(
                 land = "#1f2122", park = "#25302a", built = "#222526", water = "#1d333c", building = "#292c2e",
                 casing = "#141616", minor = "#34383a", secondary = "#444a4b", primary = "#5a6262", motorwayRoad = "#767f80",
@@ -87,7 +91,8 @@ class Skin(
             motorway = 0xFF2A62BD.toInt(), road = 0xFF806000.toInt(), route = 0xFFB7DC22.toInt(), routeCasing = 0xFF1C2020.toInt(),
             alt = 0xFF2450D8.toInt(), altCasing = 0xFF14308A.toInt(), lowBack = 0xFFE9F6EC.toInt(), midBack = 0xFFFBF5DC.toInt(),
             highBack = 0xFFFDEBEC.toInt(), over = 0xFFFDEBEC.toInt(), police = 0xFF1746C8.toInt(), shieldA = 0xFF2A62BD.toInt(),
-            shieldN = 0xFFB52A3A.toInt(), shieldD = 0xFF7A5C00.toInt(),
+            shieldN = 0xFFB52A3A.toInt(), shieldD = 0xFF7A5C00.toInt(), lowInk = 0xFF1F7D3F.toInt(), midInk = 0xFF806000.toInt(),
+            highInk = 0xFFC8323F.toInt(),
             map = Map(
                 land = "#fafbfa", park = "#e2f0d6", built = "#f3f5f3", water = "#bfe0ec", building = "#e6e9e7",
                 casing = "#c9cfcc", minor = "#ffffff", secondary = "#ffffff", primary = "#eef0ee", motorwayRoad = "#dfe4e1",
@@ -103,7 +108,8 @@ class Skin(
             motorway = 0xFF92B8E2.toInt(), road = 0xFFE9C46F.toInt(), route = 0xFF6FDCC4.toInt(), routeCasing = 0xFF1B4A40.toInt(),
             alt = 0xFF4A72C4.toInt(), altCasing = 0xFFC0D0F2.toInt(), lowBack = 0xFF2B3220.toInt(), midBack = 0xFF3A311C.toInt(),
             highBack = 0xFF40261F.toInt(), over = 0xFF4A2820.toInt(), police = 0xFF9DB8EE.toInt(), shieldA = 0xFFA9C8EA.toInt(),
-            shieldN = 0xFFF5A895.toInt(), shieldD = 0xFFE9C46F.toInt(),
+            shieldN = 0xFFF5A895.toInt(), shieldD = 0xFFE9C46F.toInt(), lowInk = 0xFFA9CF7F.toInt(), midInk = 0xFFE9C46F.toInt(),
+            highInk = 0xFFF0917A.toInt(),
             map = Map(
                 land = "#2b2721", park = "#3a472a", built = "#312c25", water = "#27505f", building = "#40372b",
                 casing = "#1e1a15", minor = "#4f4738", secondary = "#76653f", primary = "#ae8437", motorwayRoad = "#d4793f",
@@ -119,7 +125,8 @@ class Skin(
             motorway = 0xFF3464A8.toInt(), road = 0xFF835F00.toInt(), route = 0xFF14918F.toInt(), routeCasing = 0xFF0B4A4A.toInt(),
             alt = 0xFF3B5FB4.toInt(), altCasing = 0xFF1F3A7A.toInt(), lowBack = 0xFFEEF3DC.toInt(), midBack = 0xFFFBF0CF.toInt(),
             highBack = 0xFFFBE6DD.toInt(), over = 0xFFFBE0D8.toInt(), police = 0xFF1746C8.toInt(), shieldA = 0xFF3464A8.toInt(),
-            shieldN = 0xFFB53A2B.toInt(), shieldD = 0xFF7D5A00.toInt(),
+            shieldN = 0xFFB53A2B.toInt(), shieldD = 0xFF7D5A00.toInt(), lowInk = 0xFF37722A.toInt(), midInk = 0xFF835F00.toInt(),
+            highInk = 0xFFB23827.toInt(),
             map = Map(
                 land = "#faf4e4", park = "#cfe3b0", built = "#f3e8d2", water = "#a9d4e6", building = "#e3cdb4",
                 casing = "#bfa98a", minor = "#fffdf6", secondary = "#fbe08c", primary = "#f7b84e", motorwayRoad = "#ea8357",

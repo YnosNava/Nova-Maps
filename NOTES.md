@@ -1,5 +1,5 @@
 ## Nouveautés
-- **Onglet Apparence**, dans les réglages : trois thèmes, Nova, Fairphone et Papier, chacun en sombre, en clair ou en automatique. Ils changent l'appli, la carte et l'écran de la voiture.
+- **Onglet Apparence**, dans les réglages : trois thèmes, Nova, Fairphone et Papier, chacun en sombre, en clair ou en automatique. Un quatrième est à vous : fond clair, fond sombre et accent au choix. Ils changent l'appli, la carte et l'écran de la voiture.
 - **Votre flèche** : choisissez sa couleur, ou importez une image pour la remplacer. Elle est réduite sans être déformée, et sa transparence est gardée.
 - **Zones radar** : l'appli ne signale plus que les radars placés sur votre route et dans votre sens. Sans itinéraire, elle regarde la route où vous roulez.
 - La zone s'arrête à la sortie : elle ne déborde plus sur la route suivante.

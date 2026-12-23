@@ -43,6 +43,8 @@ data class Marker(val at: LatLon, val icon: String, val label: String = "", val 
 
 /** Vert, jaune, rouge selon le prix ; gris quand la cuve est vide. */
 fun tint(l: PriceLevel?, skin: Skin = Icons.skin): Int = when (l) { PriceLevel.LOW -> skin.online; PriceLevel.MID -> skin.road; PriceLevel.HIGH -> skin.offline; null -> skin.muted }
+/** Les mêmes, dans une bulle de la carte. */
+private fun ink(l: PriceLevel?, skin: Skin = Icons.skin): Int = when (l) { PriceLevel.LOW -> skin.lowInk; PriceLevel.MID -> skin.midInk; PriceLevel.HIGH -> skin.highInk; null -> skin.muted }
 private fun tintBack(l: PriceLevel?): Int = when (l) { PriceLevel.LOW -> Icons.skin.lowBack; PriceLevel.MID -> Icons.skin.midBack; PriceLevel.HIGH -> Icons.skin.highBack; null -> Icons.skin.panel }
 private fun css(color: Int) = "#%06x".format(color and 0xFFFFFF)
 
@@ -136,7 +138,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 image("toll", Icons.toll(px(30))); image("radar", Icons.radar(px(34))); image("stop", Icons.stop(px(14)))
                 for (l in PriceLevel.entries + null) {
                     // Le trait épais désigne la station la moins chère à l'écran.
-                    image("bubble-$l", Icons.speech(d, tint(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, tint(l), tintBack(l), 3f))
+                    image("bubble-$l", Icons.speech(d, ink(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, ink(l), tintBack(l), 3f))
                 }
                 image("place", Icons.bubble(px(34), value.fill)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
@@ -260,7 +262,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 addStringProperty("id", "station:" + p.station.id); addStringProperty("fuel", p.fuel.label.removePrefix("SP95-")); addStringProperty("label", p.label)
                 // La moins chère passe avant toutes les autres quand la place manque.
                 addNumberProperty("rank", if (p.cheapest) -1 else p.price ?: 99.0); val l = p.price?.let(fuelRange(p.fuel)::level)
-                addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", css(tint(l, k)))
+                addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", css(ink(l, k)))
             }
         }))
     }

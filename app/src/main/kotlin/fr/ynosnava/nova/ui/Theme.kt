@@ -104,7 +104,7 @@ fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () 
     modifier.heightIn(min = 40.dp).clip(Nova.Button).background(if (on) Nova.Fill.copy(alpha = if (Nova.skin.light) .4f else .16f) else Color.Transparent)
         .border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Button).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
     contentAlignment = Alignment.Center,
-) { Body(label, color = if (on) Nova.Signal else Nova.Ink, size = 13.sp, weight = FontWeight.Medium, lines = 1) }
+) { Body(label, color = if (on && !Nova.skin.light) Nova.Signal else Nova.Ink, size = 13.sp, weight = FontWeight.Medium, lines = 1) }
 
 @Composable
 fun TurnIcon(turn: Turn, exit: Int?, size: Dp, color: Color = Nova.Signal, modifier: Modifier = Modifier) {
