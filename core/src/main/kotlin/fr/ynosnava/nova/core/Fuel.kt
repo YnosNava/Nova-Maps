@@ -32,12 +32,14 @@ data class Station(
     val out: Set<Fuel> = emptySet(),
     /** Le jour où la rupture a commencé, AAAA-MM-JJ. */
     val outSince: Map<Fuel, String> = emptyMap(),
+    /** Une station de recharge électrique ; [city] est alors son enseigne, et tout le reste est vide. */
+    val charger: Charger? = null,
 ) {
     fun price(f: Fuel): String? = prices[f]?.let { String.format(Locale.FRANCE, "%.3f", it) }
 }
 
-/** Ce que la carte montre d'une station : un seul carburant, le premier voulu qu'elle vend. [price] est null en cas de rupture. */
-data class FuelPin(val station: Station, val fuel: Fuel, val price: Double?, val label: String, val cheapest: Boolean)
+/** Ce que la carte montre d'une station : un seul carburant, le premier voulu qu'elle vend. [price] est null en cas de rupture, [fuel] pour une borne électrique. */
+data class FuelPin(val station: Station, val fuel: Fuel?, val price: Double?, val label: String, val cheapest: Boolean)
 
 /** Prix à la pompe, publiés par l'État (data.economie.gouv.fr). */
 object Fuels {

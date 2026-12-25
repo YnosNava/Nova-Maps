@@ -78,6 +78,7 @@ class CarTest {
         for (l in listOf(Look.FAIRPHONE, Look.PAPIER)) for (t in listOf(fr.ynosnava.nova.data.Theme.NIGHT, fr.ynosnava.nova.data.Theme.DAY)) {
             fr.ynosnava.nova.data.Settings.update { it.copy(look = l, theme = t) }; Thread.sleep(6000); shot("44-voiture-$l-$t")
         }
+        fr.ynosnava.nova.data.Settings.update { it.copy(charge = true) }; Thread.sleep(12000); shot("55-voiture-bornes"); fr.ynosnava.nova.data.Settings.update { it.copy(charge = false) }
         // Une image à la place de la flèche : elle passe aussi sur l'écran de la voiture.
         val ctx = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
         val art = android.graphics.Bitmap.createBitmap(600, 900, android.graphics.Bitmap.Config.ARGB_8888).also { b -> android.graphics.Canvas(b).apply {

@@ -49,7 +49,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     /** Les itinéraires proposés, tant qu'aucun n'est choisi. */
     private var preview: Pair<List<Route>, Int>? = null
     private var fuelAt: LatLon? = null
-    private var fuelFor: Set<Fuel> = emptySet()
+    private var fuelFor: Any? = null
     private var fuelPins: List<FuelPin> = emptyList()
 
     override fun onCreate(owner: LifecycleOwner) {
@@ -139,13 +139,17 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         val mode = NavSession.state.value?.route?.mode ?: TravelMode.CAR
         if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList(), prefs.ranges); return }
         stage?.map?.setFuel(fuelPins, prefs.ranges)
-        if (fuelFor == prefs.fuels && fuelAt?.let { distance(it, fix.at) < 4000 } == true) return
-        fuelAt = fix.at; fuelFor = prefs.fuels
+        val wanted = Triple(prefs.fuels, prefs.charge, prefs.chargeMin)
+        if (fuelFor == wanted && fuelAt?.let { distance(it, fix.at) < 4000 } == true) return
+        fuelAt = fix.at; fuelFor = wanted
         owner?.lifecycleScope?.launch {
-            Repository.attempt { Repository.stations() }.onSuccess { all ->
-                fuelPins = Fuels.pins(all, prefs.fuels, offset(offset(fix.at, 25_000.0, 180.0), 25_000.0, 270.0), offset(offset(fix.at, 25_000.0, 0.0), 25_000.0, 90.0))
-                stage?.map?.setFuel(fuelPins, prefs.ranges)
-            }.onFailure { fuelAt = null }
+            fun corner(m: Double, side: Double) = offset(offset(fix.at, m, 90 + side), m, 180 + side)
+            val pumps = Repository.attempt { Repository.stations() }.map { Fuels.pins(it, prefs.fuels, corner(25_000.0, 90.0), corner(25_000.0, -90.0)) }
+            val plugs = if (prefs.charge) Repository.attempt { Repository.chargers() }.map { Chargers.pins(it, prefs.chargeMin, corner(12_000.0, 90.0), corner(12_000.0, -90.0)) } else Result.success(emptyList())
+            if (fuelFor != wanted) return@launch
+            fuelPins = pumps.getOrDefault(emptyList()) + plugs.getOrDefault(emptyList())
+            stage?.map?.setFuel(fuelPins, prefs.ranges)
+            if (pumps.isFailure || plugs.isFailure) fuelAt = null
         }
     }
 

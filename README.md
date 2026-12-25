@@ -22,7 +22,8 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - **Zones radar**, en bleu sur le tracé : seulement sur votre route et dans votre sens.
 - Péages, prix des carburants, plusieurs à la fois, en vert, jaune ou rouge selon vos seuils.
 - **Apparence** : thèmes Nova, Fairphone et Papier, ou le vôtre, en sombre ou en clair ; flèche à votre couleur, ou remplacée par votre image.
-- **Calques** : plan ou vue satellite, avec ou sans carburants, avec ou sans les lignes de métro, RER, Transilien et tramway.
+- **Bornes électriques** : puissance, prises et enseigne de 35 000 stations de recharge ouvertes à tous.
+- **Calques** : plan ou vue satellite, avec ou sans carburants et bornes, avec ou sans les lignes de métro, RER, Transilien et tramway.
 - Éviter les péages, les autoroutes ou les ferries.
 
 **Transports**
@@ -77,6 +78,7 @@ Où les obtenir :
 | Recherche | [Photon](https://photon.komoot.io), Base Adresse Nationale |
 | Transports | [Transitous](https://transitous.org/sources/), Île-de-France Mobilités, SNCF |
 | Carburants | [data.economie.gouv.fr](https://data.economie.gouv.fr) |
+| Bornes électriques | [Base nationale des IRVE](https://www.data.gouv.fr/datasets/5448d3e0c751df01f85d0572/). Liste refaite à la main : *Actions → Bornes → Run workflow* |
 | Radars fixes | [data.gouv.fr](https://www.data.gouv.fr/datasets/liste-des-radars-fixes-en-france/), sens et routes d'OpenStreetMap. Liste refaite à la main : *Actions → Radars → Run workflow* |
 
 Ces services voient les positions nécessaires à leurs réponses. Valhalla, Photon et Transitous sont tenus par des bénévoles ou offerts à la communauté : cette appli est faite pour un usage personnel, pas pour une diffusion massive.

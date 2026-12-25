@@ -34,6 +34,9 @@ object Icons {
     /** Un noir et un blanc qui ne changent pas : ombres, contours et textes posés sur une couleur de ligne. */
     const val DARK = 0xFF090A10.toInt()
     const val LIGHT = 0xFFEEF0F6.toInt()
+    /** Le violet des bornes électriques : ni un prix, ni une route. */
+    val CHARGE get() = if (skin.light) 0xFF6B3FC4.toInt() else 0xFFC4A5FF.toInt()
+    val CHARGE_BACK get() = if (skin.light) 0xFFF2ECFC.toInt() else 0xFF241A3A.toInt()
     /** Le bleu des gyrophares : les zones radar. */
     const val POLICE = 0xFF1746C8.toInt()
 

@@ -283,8 +283,14 @@ private fun CarTab(prefs: Prefs) {
         Toggle("Éviter les péages", "", prefs.options.avoidTolls) { v -> Settings.update { it.copy(options = it.options.copy(avoidTolls = v)) } }
         Toggle("Éviter les autoroutes", "", prefs.options.avoidHighways) { v -> Settings.update { it.copy(options = it.options.copy(avoidHighways = v)) } }
         Toggle("Éviter les ferries", "", prefs.options.avoidFerries) { v -> Settings.update { it.copy(options = it.options.copy(avoidFerries = v)) } }
-        Toggle("Prix des carburants", "Cochez-en plusieurs : chaque station montre le premier qu'elle vend, GPL en tête. Le trait épais désigne le moins cher à l'écran.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
-        if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } } }
+        Toggle("Carburants et bornes", "Cochez-en plusieurs : chaque station montre le premier carburant qu'elle vend, GPL en tête. Le trait épais désigne le moins cher à l'écran.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
+        if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } }; Chip("Électrique", prefs.charge) { Settings.update { it.copy(charge = !it.charge) } } }
+        if (prefs.showFuel && prefs.charge) {
+            Spacer(Modifier.height(12.dp)); Body("Puissance des bornes", weight = FontWeight.Medium)
+            Body("La carte montre leur puissance, pas leur prix : il n'est pas publié. De loin, seules les plus rapides s'affichent.", color = Nova.Muted, size = 13.sp)
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chargers.LEVELS.forEach { k -> Chip(if (k == 0) "Toutes" else "$k kW et +", prefs.chargeMin == k) { Settings.update { it.copy(chargeMin = k) } } } }
+        }
         if (prefs.showFuel && prefs.fuels.isNotEmpty()) PriceRanges(prefs)
 
         Section("Écran de la voiture")

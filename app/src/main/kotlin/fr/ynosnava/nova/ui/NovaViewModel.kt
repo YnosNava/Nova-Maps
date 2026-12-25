@@ -380,6 +380,16 @@ class NovaViewModel : ViewModel() {
     var station by mutableStateOf<Station?>(null)
     var fuelNote by mutableStateOf("")
         private set
+    /** Les bornes électriques, chargées seulement si on les demande. */
+    var chargers by mutableStateOf<List<Station>>(emptyList())
+        private set
+    var chargeNote by mutableStateOf("")
+        private set
+    private var chargeJob: kotlinx.coroutines.Job? = null
+    fun loadChargers() {
+        if (!Settings.now.showFuel || !Settings.now.charge || chargers.isNotEmpty() || chargeJob?.isActive == true) return
+        chargeJob = viewModelScope.launch { Repository.attempt { Repository.chargers() }.onSuccess { chargers = it; chargeNote = "" }.onFailure { chargeNote = "Bornes électriques indisponibles." } }
+    }
 
     var tracks by mutableStateOf<List<Track>>(emptyList()); private set
     var railNote by mutableStateOf(""); private set

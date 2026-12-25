@@ -160,6 +160,13 @@ class TourTest {
             ui { vm.openTrip(vm.departures.value!!.first()) }
             until("arrêts de la ligne") { vm.trip.value != null }; Thread.sleep(1000); shot("13-ligne")
             ui { vm.home(); vm.open(Screen.TRAFFIC) }; Thread.sleep(1500); shot("14-trafic")
+            // Les bornes électriques, de près puis de loin.
+            ui { vm.home(); Settings.update { it.copy(charge = true) }; NovaMapDebug.last?.center(paris, 13.0) }
+            until("bornes", 60) { vm.chargers.size > 20_000 }; Thread.sleep(5000); shot("50-bornes")
+            ui { NovaMapDebug.last?.center(paris, 9.5) }; Thread.sleep(5000); shot("51-bornes-loin")
+            ui { vm.station = vm.chargers.first { it.charger!!.points.size > 1 && it.charger!!.power >= 150 } }; Thread.sleep(1200); shot("52-borne"); ui { vm.station = null; vm.settings(fr.ynosnava.nova.ui.Tab.GENERAL) }; Thread.sleep(1200); shot("53-bornes-reglages")
+            ui { vm.home(); Settings.update { it.copy(theme = Theme.DAY, look = Look.PAPIER) }; NovaMapDebug.last?.center(paris, 13.0) }; Thread.sleep(6000); shot("54-bornes-papier")
+            ui { Settings.update { it.copy(charge = false, theme = Theme.NIGHT, look = Look.NOVA) } }
             // Une image importée, deux fois plus haute que large, à moitié transparente, avec des marges vides.
             val art = android.graphics.Bitmap.createBitmap(1200, 1600, android.graphics.Bitmap.Config.ARGB_8888).also { b -> android.graphics.Canvas(b).apply {
                 val p = android.graphics.Paint().apply { color = 0xFFE5484D.toInt() }; drawRoundRect(400f, 300f, 900f, 1300f, 200f, 200f, p); p.color = 0x80FFFFFF.toInt(); drawRect(480f, 500f, 820f, 720f, p) } }

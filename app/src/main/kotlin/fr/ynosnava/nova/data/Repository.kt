@@ -140,6 +140,23 @@ object Repository {
         stationCache ?: withContext(Dispatchers.Default) { if (f.exists()) Fuels.stations(f.readText()) else emptyList() }.also { stationCache = it }
     }
 
+    // --- Bornes électriques ---
+
+    @Volatile private var chargerCache: List<Station>? = null
+    private val chargerLock = Mutex()
+
+    /** La liste bouge peu : on la reprend tous les quinze jours, et elle sert hors réseau. */
+    suspend fun chargers(): List<Station> = chargerCache ?: chargerLock.withLock {
+        chargerCache?.let { return@withLock it }
+        val f = File(files, "bornes.json")
+        if (System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(15)) {
+            val r = attempt { call(Chargers.URL) }.mapCatching { body -> body to withContext(Dispatchers.Default) { Chargers.parse(body) } }
+            r.getOrNull()?.let { (body, list) -> if (list.size > 10_000) { withContext(Dispatchers.IO) { f.writeText(body) }; chargerCache = list; return@withLock list } }
+            if (!f.exists()) throw r.exceptionOrNull() ?: IOException("Bornes incomplètes")
+        }
+        withContext(Dispatchers.Default) { Chargers.parse(f.readText()) }.also { chargerCache = it }
+    }
+
     // --- Lignes ferrées ---
 
     /** Le tracé des lignes bouge peu : une fois par mois suffit, puis il sert hors réseau. */
