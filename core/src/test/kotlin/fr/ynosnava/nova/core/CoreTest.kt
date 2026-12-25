@@ -210,14 +210,15 @@ class CoreTest {
             for ((a, g) in listOf(s.ink to s.raised, s.ink to s.panel, s.signal to s.raised, s.muted to s.panel, s.onFill to s.fill, s.lowInk to s.lowBack, s.online to s.panel, s.offline to s.over)) assertTrue(CustomSkin.contrast(a, g) >= 4.45) }
     }
 
-    @Test fun `les bornes se lisent et se trient par puissance`() {
-        val l = Chargers.parse("""{"date":"x","enseignes":["Electra","Sigeif"],"bornes":[[48.8,2.3,0,"1 rue A",[[150,4,4],[22,1,3]],6],[48.81,2.31,1,"",[[7.4,2,2]],1],[48.8,2.3,0,"",[],0]]}""")
-        assertEquals(2, l.size); val c = l[0].charger!!
-        assertEquals("Electra", l[0].city); assertEquals("150 kW", c.points[0].label); assertEquals("Type 2, Prise domestique", c.points[1].plugNames); assertEquals("Carte bancaire · Jour et nuit", c.notes)
-        assertEquals("Déclarée gratuite", l[1].charger!!.notes)
-        fun seen(least: Int, zoom: Double) = Chargers.pins(l, least, LatLon(48.0, 2.0), LatLon(49.0, 3.0), zoom).map { it.label }
-        assertEquals(listOf("150 kW", "7 kW"), seen(0, 14.0)); assertEquals(listOf("150 kW"), seen(22, 14.0)); assertEquals(listOf("150 kW"), seen(0, 8.0))
-        assertTrue(Chargers.pins(l, 0, LatLon(40.0, 2.0), LatLon(41.0, 3.0)).isEmpty())
+    @Test fun `les bornes et leur prix au kWh`() {
+        val l = Chargers.parse("""{"date":"2026-12-25","enseignes":["Electra","Sigeif","Lidl"],"frais":["1,20 € par session"],"bornes":[[48.8,2.3,0,"1 rue A",[[150,4,4,390,640,0],[22,1,3,-1,-1,-1]],6],[48.81,2.31,1,"",[[7.4,2,2,-1,-1,-1]],0],[48.8,2.3,0,"",[],0],[48.82,2.32,2,"",[[120,2,4,390,390,-1]],4],[48.83,2.33,1,"",[[22,2,2,0,0,-1]],4]]}""")
+        assertEquals(4, l.size); val c = l[0].charger!!
+        assertEquals("Electra", l[0].city); assertEquals("150 kW", c.points[0].label); assertEquals("0,39 à 0,64 €", c.points[0].price); assertEquals("1,20 € par session", c.points[0].fees); assertEquals("2026-12-25", c.day)
+        assertEquals("Type 2, Prise domestique", c.points[1].plugNames); assertNull(c.points[1].price); assertEquals("Carte bancaire · Jour et nuit", c.notes)
+        fun seen(least: Int, zoom: Double) = Chargers.pins(l, least, LatLon(48.0, 2.0), LatLon(49.0, 3.0), zoom)
+        assertEquals(listOf("0,64", "Prix ?", "0,39", "Gratuit"), seen(0, 14.0).map { it.label }); assertEquals(listOf(false, false, true, true), seen(0, 14.0).map { it.cheapest })
+        assertEquals(3, seen(22, 14.0).size); assertEquals(listOf("0,64"), seen(0, 8.0).map { it.label })
+        assertEquals(PriceLevel.HIGH, Chargers.RANGE.level(0.64)); assertEquals(PriceLevel.LOW, Chargers.RANGE.level(0.39))
     }
 
     @Test fun `carburants et adresses`() {

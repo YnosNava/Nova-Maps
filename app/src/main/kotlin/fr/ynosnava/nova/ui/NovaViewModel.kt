@@ -387,8 +387,8 @@ class NovaViewModel : ViewModel() {
         private set
     private var chargeJob: kotlinx.coroutines.Job? = null
     fun loadChargers() {
-        if (!Settings.now.showFuel || !Settings.now.charge || chargers.isNotEmpty() || chargeJob?.isActive == true) return
-        chargeJob = viewModelScope.launch { Repository.attempt { Repository.chargers() }.onSuccess { chargers = it; chargeNote = "" }.onFailure { chargeNote = "Bornes électriques indisponibles." } }
+        if (!Settings.now.showFuel || !Settings.now.charge || chargeJob?.isActive == true) return
+        chargeJob = viewModelScope.launch { Repository.attempt { Repository.chargers() }.onSuccess { chargers = it; chargeNote = "" }.onFailure { if (chargers.isEmpty()) chargeNote = "Bornes électriques indisponibles." } }
     }
 
     var tracks by mutableStateOf<List<Track>>(emptyList()); private set

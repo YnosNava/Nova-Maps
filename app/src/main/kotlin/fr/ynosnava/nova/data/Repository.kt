@@ -145,16 +145,17 @@ object Repository {
     @Volatile private var chargerCache: List<Station>? = null
     private val chargerLock = Mutex()
 
-    /** La liste bouge peu : on la reprend tous les quinze jours, et elle sert hors réseau. */
-    suspend fun chargers(): List<Station> = chargerCache ?: chargerLock.withLock {
-        chargerCache?.let { return@withLock it }
+    /** Les prix bougent : on reprend la liste une fois par jour, et elle sert hors réseau. */
+    suspend fun chargers(): List<Station> = chargerLock.withLock {
         val f = File(files, "bornes.json")
-        if (System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(15)) {
+        val stale = System.currentTimeMillis() - f.lastModified() > TimeUnit.DAYS.toMillis(1)
+        chargerCache?.takeIf { !stale }?.let { return@withLock it }
+        if (stale) {
             val r = attempt { call(Chargers.URL) }.mapCatching { body -> body to withContext(Dispatchers.Default) { Chargers.parse(body) } }
             r.getOrNull()?.let { (body, list) -> if (list.size > 10_000) { withContext(Dispatchers.IO) { f.writeText(body) }; chargerCache = list; return@withLock list } }
             if (!f.exists()) throw r.exceptionOrNull() ?: IOException("Bornes incomplètes")
         }
-        withContext(Dispatchers.Default) { Chargers.parse(f.readText()) }.also { chargerCache = it }
+        chargerCache ?: withContext(Dispatchers.Default) { Chargers.parse(f.readText()) }.also { chargerCache = it }
     }
 
     // --- Lignes ferrées ---

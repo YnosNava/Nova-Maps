@@ -116,13 +116,13 @@ fun NovaRoot(vm: NovaViewModel) {
         map.fit(points, px(40), px(if (vm.screen == Screen.JOURNEY) 130 else 180 + 46 * vm.stops.size.coerceAtMost(2)), px(40), if (vm.screen == Screen.JOURNEY) map.view.height / 2 + px(30) else (map.view.height * if (vm.stops.isEmpty()) .5f else .45f).toInt() + px(20))
     }
     LaunchedEffect(prefs.showFuel) { while (true) { vm.loadStations(); kotlinx.coroutines.delay(600_000) } }
-    LaunchedEffect(prefs.showFuel, prefs.charge) { while (vm.chargers.isEmpty()) { vm.loadChargers(); kotlinx.coroutines.delay(60_000) } }
+    LaunchedEffect(prefs.showFuel, prefs.charge) { while (prefs.showFuel && prefs.charge) { vm.loadChargers(); kotlinx.coroutines.delay(if (vm.chargers.isEmpty()) 60_000 else 3_600_000) } }
     val fuelOn = prefs.showFuel && vm.others == null && zoom >= 6 && if (s != null) s.route.mode == TravelMode.CAR else vm.screen == Screen.MAP
-    LaunchedEffect(vm.stations, vm.chargers, prefs.charge, prefs.chargeMin, prefs.fuels, prefs.ranges, fuelOn, center, zoom) {
+    LaunchedEffect(vm.stations, vm.chargers, prefs.charge, prefs.chargeMin, prefs.chargeRange, prefs.fuels, prefs.ranges, fuelOn, center, zoom) {
         val a = if (fuelOn) map.area() else null
         map.setFuel(if (a == null) emptyList() else withContext(Dispatchers.Default) {
             Fuels.pins(vm.stations, prefs.fuels, a.first, a.second) + if (prefs.charge) Chargers.pins(vm.chargers, prefs.chargeMin, a.first, a.second, zoom) else emptyList()
-        }, prefs.ranges)
+        }, prefs.ranges, prefs.chargeRange)
     }
     // Chercher une étape sans quitter le guidage.
     val adding = s != null && vm.target == Target.STOP && (vm.screen == Screen.SEARCH || vm.screen == Screen.RESULTS)
@@ -297,13 +297,16 @@ private fun StationCard(s: Station, prefs: fr.ynosnava.nova.data.Prefs, modifier
     if (c != null) {
         for (p in c.points.take(5)) Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Body(p.plugNames.ifBlank { "Prise non précisée" })
+                Body(p.label + " · " + p.plugNames.ifBlank { "Prise non précisée" }, weight = FontWeight.Medium)
                 Body(if (p.count > 1) "${p.count} points de charge" else "1 point de charge", color = Nova.Muted, size = 12.sp)
+                if (p.fees.isNotEmpty()) Body(p.fees, color = Nova.Muted, size = 12.sp)
             }
-            Mono(p.label, color = Color(fr.ynosnava.nova.map.Icons.dressed(Nova.skin) { fr.ynosnava.nova.map.Icons.CHARGE }))
+            Spacer(Modifier.width(10.dp))
+            p.price?.let { Mono(it, color = Color(fr.ynosnava.nova.map.tint(prefs.chargeRange.level(p.high!!), Nova.skin))) } ?: Body("Prix non publié", color = Nova.Muted, size = 13.sp)
         }
         if (c.notes.isNotEmpty()) Body(c.notes, Modifier.padding(top = 6.dp), size = 13.sp)
-        Body("Ni le prix ni la disponibilité ne sont publiés ici.", Modifier.padding(top = 4.dp), color = Nova.Muted, size = 12.sp)
+        val day = runCatching { java.time.LocalDate.parse(c.day) }.getOrNull()
+        if (day != null && c.points.any { it.high != null }) Body("Prix du kWh sans abonnement, relevé le " + day.format(java.time.format.DateTimeFormatter.ofPattern("d MMMM yyyy", java.util.Locale.FRANCE)) + ".", Modifier.padding(top = 4.dp), color = if (day.isBefore(java.time.LocalDate.now().minusDays(31))) Nova.Warn else Nova.Muted, size = 12.sp)
     }
     for (f in Fuel.entries) {
         val p = s.price(f)

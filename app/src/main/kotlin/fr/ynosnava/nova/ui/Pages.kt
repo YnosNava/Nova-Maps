@@ -266,7 +266,7 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         if (!fresh) UpdateBlock()
         Toggle("Chercher à l'ouverture", "Demande à GitHub s'il existe une version plus récente, au plus deux fois par jour. Rien ne s'installe sans vous.", prefs.autoUpdate) { v -> Settings.update { it.copy(autoUpdate = v) } }
         Spacer(Modifier.height(10.dp))
-        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
+        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; bornes, Point d'Accès National et Qualicharge ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("OpenStreetMap", false) { uri.openUri("https://www.openstreetmap.org/copyright") }
@@ -284,14 +284,14 @@ private fun CarTab(prefs: Prefs) {
         Toggle("Éviter les autoroutes", "", prefs.options.avoidHighways) { v -> Settings.update { it.copy(options = it.options.copy(avoidHighways = v)) } }
         Toggle("Éviter les ferries", "", prefs.options.avoidFerries) { v -> Settings.update { it.copy(options = it.options.copy(avoidFerries = v)) } }
         Toggle("Carburants et bornes", "Cochez-en plusieurs : chaque station montre le premier carburant qu'elle vend, GPL en tête. Le trait épais désigne le moins cher à l'écran.", prefs.showFuel) { v -> Settings.update { it.copy(showFuel = v) } }
-        if (prefs.showFuel) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } }; Chip("Électrique", prefs.charge) { Settings.update { it.copy(charge = !it.charge) } } }
+        if (prefs.showFuel) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Fuel.entries.forEach { f -> Chip(f.label, f in prefs.fuels) { Settings.update { it.copy(fuels = if (f in it.fuels) it.fuels - f else it.fuels + f) } } }; Chip("Électrique", prefs.charge) { Settings.update { it.copy(charge = !it.charge) } } }
         if (prefs.showFuel && prefs.charge) {
             Spacer(Modifier.height(12.dp)); Body("Puissance des bornes", weight = FontWeight.Medium)
-            Body("La carte montre leur puissance, pas leur prix : il n'est pas publié. De loin, seules les plus rapides s'affichent.", color = Nova.Muted, size = 13.sp)
+            Body("La carte montre leur prix au kWh, sans abonnement. Un point violet : l'exploitant ne le publie pas. Touchez une borne pour sa puissance et ses prises. De loin, seules les plus rapides s'affichent.", color = Nova.Muted, size = 13.sp)
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chargers.LEVELS.forEach { k -> Chip(if (k == 0) "Toutes" else "$k kW et +", prefs.chargeMin == k) { Settings.update { it.copy(chargeMin = k) } } } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Chargers.LEVELS.forEach { k -> Chip(if (k == 0) "Toutes" else "$k kW et +", prefs.chargeMin == k) { Settings.update { it.copy(chargeMin = k) } } } }
         }
-        if (prefs.showFuel && prefs.fuels.isNotEmpty()) PriceRanges(prefs)
+        if (prefs.showFuel && (prefs.fuels.isNotEmpty() || prefs.charge)) PriceRanges(prefs)
 
         Section("Écran de la voiture")
         Body("Zoom de la carte", weight = FontWeight.Medium)
@@ -426,24 +426,25 @@ private fun LookCard(prefs: Prefs, on: Boolean, modifier: Modifier, onClick: () 
     }
 }
 
-/** Les seuils de couleur, en euros le litre, pour chaque carburant coché. */
+/** Les seuils de couleur, en euros le litre ou le kWh, pour chaque énergie cochée. */
 @Composable
 private fun PriceRanges(prefs: Prefs) {
     Spacer(Modifier.height(18.dp))
     Body("Couleur des prix", weight = FontWeight.Medium)
-    Body("Vert en dessous du premier seuil, rouge à partir du second, jaune entre les deux. En euros le litre.", color = Nova.Muted, size = 13.sp)
-    for (f in Fuel.entries.filter { it in prefs.fuels }) androidx.compose.runtime.key(f) {
-        val r = prefs.range(f)
-        fun save(n: PriceRange) = Settings.update { it.copy(ranges = if (n == f.range) it.ranges - f else it.ranges + (f to n)) }
+    Body("Vert en dessous du premier seuil, rouge à partir du second, jaune entre les deux. En euros le litre, ou le kWh.", color = Nova.Muted, size = 13.sp)
+    // null : l'électricité.
+    for (f in Fuel.entries.filter { it in prefs.fuels } + if (prefs.charge) listOf(null) else emptyList()) androidx.compose.runtime.key(f) {
+        val r = if (f == null) prefs.chargeRange else prefs.range(f)
+        fun save(n: PriceRange) = Settings.update { if (f == null) it.copy(chargeRange = n) else it.copy(ranges = if (n == f.range) it.ranges - f else it.ranges + (f to n)) }
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Body(f.label, Modifier.weight(1f), lines = 1)
+            Body(f?.label ?: "Électrique", Modifier.weight(1f), lines = 1)
             PriceField("Vert sous", r.green, Nova.Online) { save(r.copy(green = it)) }
             PriceField("Rouge dès", r.red, Nova.Offline) { save(r.copy(red = it)) }
         }
         if (r.green > r.red) Body("Le seuil rouge doit dépasser le vert.", Modifier.padding(top = 4.dp), color = Nova.Warn, size = 13.sp)
     }
-    if (prefs.ranges.isNotEmpty()) { Spacer(Modifier.height(12.dp)); Action("Valeurs par défaut", color = Nova.Muted) { Settings.update { it.copy(ranges = emptyMap()) } } }
+    if (prefs.ranges.isNotEmpty() || prefs.chargeRange != Chargers.RANGE) { Spacer(Modifier.height(12.dp)); Action("Valeurs par défaut", color = Nova.Muted) { Settings.update { it.copy(ranges = emptyMap(), chargeRange = Chargers.RANGE) } } }
 }
 
 @Composable

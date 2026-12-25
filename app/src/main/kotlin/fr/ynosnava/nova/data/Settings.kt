@@ -2,6 +2,7 @@ package fr.ynosnava.nova.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import fr.ynosnava.nova.core.Chargers
 import fr.ynosnava.nova.core.Fuel
 import fr.ynosnava.nova.core.LatLon
 import fr.ynosnava.nova.core.LegKind
@@ -44,6 +45,8 @@ data class Prefs(
     /** Les bornes électriques, et la puissance à partir de laquelle elles comptent. */
     val charge: Boolean = false,
     val chargeMin: Int = 0,
+    /** Bon marché et cher, au kWh. */
+    val chargeRange: PriceRange = Chargers.RANGE,
     /** Seulement les seuils modifiés ; les autres suivent les valeurs par défaut. */
     val ranges: Map<Fuel, PriceRange> = emptyMap(),
     val options: RouteOptions = RouteOptions(),
@@ -95,6 +98,7 @@ object Settings {
             fuels = store.getString("fuels", null)?.split(',')?.mapNotNull { n -> Fuel.entries.firstOrNull { it.name == n } }?.toSet() ?: setOf(Fuel.GPL, Fuel.E10),
             charge = flag("charge", false),
             chargeMin = store.getInt("chargeMin", 0),
+            chargeRange = store.getString("chargeRange", null)?.split(' ')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 }?.let { PriceRange(it[0], it[1]) } ?: Chargers.RANGE,
             ranges = Fuel.entries.mapNotNull { f ->
                 val c = store.getString("range${f.name}", null)?.split(' ')?.mapNotNull { it.toDoubleOrNull() }
                 if (c?.size == 2) f to PriceRange(c[0], c[1]) else null
@@ -121,7 +125,7 @@ object Settings {
         val p = change(flow.value)
         flow.value = p
         store.edit().apply {
-            putString("look", p.look.name); putInt("customLight", p.custom.light); putInt("customDark", p.custom.dark); putInt("customAccent", p.custom.accent); if (p.arrowColor == null) remove("arrowColor") else putInt("arrowColor", p.arrowColor); putLong("arrowImage", p.arrowImage); putBoolean("arrowTurns", p.arrowTurns); putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putBoolean("charge", p.charge); putInt("chargeMin", p.chargeMin); putString("fuels", p.fuels.joinToString(",") { it.name })
+            putString("look", p.look.name); putInt("customLight", p.custom.light); putInt("customDark", p.custom.dark); putInt("customAccent", p.custom.accent); if (p.arrowColor == null) remove("arrowColor") else putInt("arrowColor", p.arrowColor); putLong("arrowImage", p.arrowImage); putBoolean("arrowTurns", p.arrowTurns); putString("theme", p.theme.name); putBoolean("voice", p.voice); putBoolean("showFuel", p.showFuel); putBoolean("showRails", p.showRails); putBoolean("satellite", p.satellite); putBoolean("autoUpdate", p.autoUpdate); putFloat("carZoom", p.carZoom?.toFloat() ?: 0f); putBoolean("charge", p.charge); putInt("chargeMin", p.chargeMin); putString("chargeRange", if (p.chargeRange == Chargers.RANGE) null else "${p.chargeRange.green} ${p.chargeRange.red}"); putString("fuels", p.fuels.joinToString(",") { it.name })
             putBoolean("noToll", p.options.avoidTolls); putBoolean("noHighway", p.options.avoidHighways); putBoolean("noFerry", p.options.avoidFerries)
             Fuel.entries.forEach { f -> putString("range${f.name}", p.ranges[f]?.let { "${it.green} ${it.red}" }) }
             putFloat("bikePace", p.options.pace.bike.toFloat()); putFloat("walkPace", p.options.pace.walk.toFloat())

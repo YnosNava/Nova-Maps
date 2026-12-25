@@ -64,8 +64,9 @@ class TourTest {
             ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1 && !map.headingUp && !map.following)
                 val c = map.map!!.cameraPosition.target!!; assertTrue("la carte n'a pas bougé : $c", distance(LatLon(c.latitude, c.longitude), LatLon(48.70, 2.10)) < 20) }
             ui { map.toggleOrientation() }; Thread.sleep(700); ui { assertTrue("au loin, toujours le nord", !map.headingUp && !map.following); map.follow(true) }; Thread.sleep(1200)
-            ui { map.toggleOrientation(); map.setHeading(120.0) }; Thread.sleep(1500)
-            ui { map.setHeading(120.0); assertTrue("orientée : ${bearing()}", map.headingUp && map.following && kotlin.math.abs(Compass.turn(120.0, bearing())) < 1) }
+            ui { map.toggleOrientation(); map.setHeading(120.0) }
+            repeat(12) { Thread.sleep(700); ui { map.setHeading(120.0) } }
+            ui { assertTrue("orientée : ${bearing()}", map.headingUp && map.following && kotlin.math.abs(Compass.turn(120.0, bearing())) < 1) }
             Thread.sleep(1500); shot("01l-boussole-orientee"); ui { android.util.Log.i("Nova", "boussole : ${bearing()}") }
             ui { map.toggleOrientation() }; Thread.sleep(1500); ui { assertTrue("retour au nord : ${bearing()}", kotlin.math.abs(Compass.turn(0.0, bearing())) < 1) }
             // Les calques : lignes ferrées, sans carburants, puis la photo aérienne.
@@ -164,7 +165,7 @@ class TourTest {
             ui { vm.home(); Settings.update { it.copy(charge = true) }; NovaMapDebug.last?.center(paris, 13.0) }
             until("bornes", 60) { vm.chargers.size > 20_000 }; Thread.sleep(5000); shot("50-bornes")
             ui { NovaMapDebug.last?.center(paris, 9.5) }; Thread.sleep(5000); shot("51-bornes-loin")
-            ui { vm.station = vm.chargers.first { it.charger!!.points.size > 1 && it.charger!!.power >= 150 } }; Thread.sleep(1200); shot("52-borne"); ui { vm.station = null; vm.settings(fr.ynosnava.nova.ui.Tab.GENERAL) }; Thread.sleep(1200); shot("53-bornes-reglages")
+            ui { vm.station = vm.chargers.first { it.city == "Electra" && it.charger!!.best.high != null } }; Thread.sleep(1200); shot("52-borne"); ui { vm.station = null; vm.settings(fr.ynosnava.nova.ui.Tab.CAR) }; Thread.sleep(1200); shot("53-bornes-reglages")
             ui { vm.home(); Settings.update { it.copy(theme = Theme.DAY, look = Look.PAPIER) }; NovaMapDebug.last?.center(paris, 13.0) }; Thread.sleep(6000); shot("54-bornes-papier")
             ui { Settings.update { it.copy(charge = false, theme = Theme.NIGHT, look = Look.NOVA) } }
             // Une image importée, deux fois plus haute que large, à moitié transparente, avec des marges vides.
@@ -215,7 +216,7 @@ class TourTest {
     }
 
     @Test fun national() = runBlocking {
-        val j = Repository.journeys(LatLon(48.8443, 2.3744), LatLon(45.7606, 4.8596), Instant.now(), arriveBy = false, bike = false)
+        val j = Repository.journeys(LatLon(48.8443, 2.3744), LatLon(45.7606, 4.8596), java.time.LocalDate.now().plusDays(1).atTime(9, 0).atZone(java.time.ZoneId.of("Europe/Paris")).toInstant(), arriveBy = false, bike = false)
         assertTrue(j.any { x -> x.legs.any { it.kind == LegKind.TRAIN } })
         assertTrue(Repository.stations().size > 5000)
         val sans = Repository.routes(LatLon(48.8, 2.33), LatLon(47.322, 5.0415), TravelMode.CAR, RouteOptions(avoidTolls = true)).first()

@@ -1,17 +1,26 @@
-# Refait donnees/bornes.json. À lancer à la main, tous les deux ou trois mois : de nouvelles bornes ouvrent sans cesse.
+# Refait la liste des bornes et de leurs prix, sur la branche « bornes ». Cette branche ne garde
+# jamais qu'une version : la liste change tous les jours, et l'historique grossirait sans fin.
 name: Bornes
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+  # Retirez les deux dièses pour une liste refaite chaque nuit.
+  # schedule:
+  #   - cron: "17 3 * * *"
 permissions:
   contents: write
 jobs:
   bornes:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: python3 outils/bornes.py
+      - run: python3 outils/bornes.py /tmp/bornes.json
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add donnees/bornes.json
-          git diff --cached --quiet || { git commit -m "Bornes : liste refaite" && git push; }
+          git checkout --orphan bornes
+          git rm -rfq .
+          cp /tmp/bornes.json .
+          git add bornes.json
+          git commit -qm "Bornes et prix : liste du $(date +%F)"
+          git push -f origin bornes

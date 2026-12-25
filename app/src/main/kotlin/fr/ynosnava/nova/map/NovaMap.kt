@@ -21,6 +21,7 @@ import org.maplibre.android.style.expressions.Expression.exponential
 import org.maplibre.android.style.expressions.Expression.format
 import org.maplibre.android.style.expressions.Expression.formatEntry
 import org.maplibre.android.style.expressions.Expression.get
+import org.maplibre.android.style.expressions.Expression.has
 import org.maplibre.android.style.expressions.Expression.interpolate
 import org.maplibre.android.style.expressions.Expression.linear
 import org.maplibre.android.style.expressions.Expression.literal
@@ -140,7 +141,6 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                     // Le trait épais désigne la station la moins chère à l'écran.
                     image("bubble-$l", Icons.speech(d, ink(l), tintBack(l))); image("bubble-$l-best", Icons.speech(d, ink(l), tintBack(l), 3f))
                 }
-                image("bubble-charge", Icons.speech(d, Icons.CHARGE, Icons.CHARGE_BACK))
                 image("place", Icons.bubble(px(34), value.fill)); image("place-on", Icons.bubble(px(44), Icons.OFFLINE))
                 fun tag(id: String, line: Int, back: Int = Icons.PANEL) {
                     val t = Icons.tag(d, line, back); val w = t.bitmap.width.toFloat()
@@ -203,7 +203,7 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         s.addLayerBelow(SymbolLayer("fuel-bubbles", "fuel").withProperties(
             iconImage(get("icon")), iconAnchor(Property.ICON_ANCHOR_BOTTOM), textAnchor(Property.TEXT_ANCHOR_CENTER), textOffset(arrayOf(0f, -2.1f)), iconSize(interpolate(linear(), zoom(), stop(6, 0.72f), stop(12, 1f))), symbolSortKey(get("rank")), iconPadding(0f), textPadding(0f),
             textField(format(formatEntry(get("fuel"), FormatOption.formatFontScale(0.72)), formatEntry(literal("\n")), formatEntry(get("label")))),
-            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(get("color"))), "markers")
+            textFont(arrayOf("Noto Sans Bold")), textSize(interpolate(linear(), zoom(), stop(6, 9f), stop(12, 12.5f))), textLineHeight(1.0f), textColor(get("color"))).withFilter(has("icon")), "markers")
         s.addLayerBelow(SymbolLayer("rail-badges", "rail-badges").withProperties(iconImage(get("icon")), iconPadding(14f), symbolSortKey(get("rank")),
             iconSize(interpolate(linear(), zoom(), stop(9, 0.7f), stop(13, 1f)))).apply { minZoom = 9f }, "fuel-dots")
         s.addLayer(SymbolLayer("puck", "puck").withProperties(
@@ -254,19 +254,18 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     private var fuel: List<FuelPin> = emptyList()
     private var ranges: Map<Fuel, PriceRange> = emptyMap()
     private fun fuelRange(f: Fuel) = ranges[f] ?: f.range
-    fun setFuel(list: List<FuelPin>, custom: Map<Fuel, PriceRange>) { if (list != fuel || custom != ranges) { fuel = list; ranges = custom; drawFuel() } }
+    private var chargeRange = Chargers.RANGE
+    fun setFuel(list: List<FuelPin>, custom: Map<Fuel, PriceRange>, charge: PriceRange) { if (list != fuel || custom != ranges || charge != chargeRange) { fuel = list; ranges = custom; chargeRange = charge; drawFuel() } }
 
     private fun drawFuel() {
         val k = skin ?: return
         source("fuel")?.setGeoJson(FeatureCollection.fromFeatures(fuel.map { p ->
             Feature.fromGeometry(p.station.at.point()).apply {
                 addStringProperty("id", "station:" + p.station.id); addStringProperty("fuel", p.fuel?.label?.removePrefix("SP95-") ?: "ÉLEC"); addStringProperty("label", p.label)
-                p.station.charger?.let { c ->
-                    // Les carburants d'abord, puis les bornes les plus rapides.
-                    addNumberProperty("rank", 60.0 - c.power / 20); addStringProperty("icon", "bubble-charge"); addStringProperty("color", css(Icons.dressed(k) { Icons.CHARGE })); return@apply
-                }
+                // Une borne sans prix publié : un point violet, sans bulle. Les prix ressortent.
+                if (p.fuel == null && p.price == null) { addStringProperty("color", css(Icons.dressed(k) { Icons.CHARGE })); return@apply }
                 // La moins chère passe avant toutes les autres quand la place manque.
-                addNumberProperty("rank", if (p.cheapest) -1 else p.price ?: 99.0); val l = p.price?.let(fuelRange(p.fuel!!)::level)
+                addNumberProperty("rank", if (p.cheapest) -1 else p.price ?: 99.0); val l = p.price?.let((p.fuel?.let(::fuelRange) ?: chargeRange)::level)
                 addStringProperty("icon", "bubble-$l" + if (p.cheapest) "-best" else ""); addStringProperty("color", css(ink(l, k)))
             }
         }))

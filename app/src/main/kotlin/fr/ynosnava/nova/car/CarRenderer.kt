@@ -57,6 +57,8 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         carContext.getCarService(AppManager::class.java).setSurfaceCallback(surface)
         owner.lifecycleScope.launch {
             launch { Settings.prefs.map { listOf(it.look, it.theme, it.custom, fr.ynosnava.nova.map.Cursor(it)) }.distinctUntilChanged().collect { refreshTheme() } }
+            // Un réglage de carburant ou de borne se voit tout de suite, même à l'arrêt.
+            launch { Settings.prefs.map { listOf(it.showFuel, it.fuels, it.ranges, it.charge, it.chargeMin, it.chargeRange) }.distinctUntilChanged().collect { update() } }
             combine(NavSession.state, NavSession.freeDrive, LocationSource.fix) { _, _, _ -> }.collect { update() }
         }
     }
@@ -137,8 +139,8 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     private fun fuel(fix: Fix?) {
         val prefs = Settings.now
         val mode = NavSession.state.value?.route?.mode ?: TravelMode.CAR
-        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList(), prefs.ranges); return }
-        stage?.map?.setFuel(fuelPins, prefs.ranges)
+        if (!prefs.showFuel || fix == null || mode != TravelMode.CAR) { stage?.map?.setFuel(emptyList(), prefs.ranges, prefs.chargeRange); return }
+        stage?.map?.setFuel(fuelPins, prefs.ranges, prefs.chargeRange)
         val wanted = Triple(prefs.fuels, prefs.charge, prefs.chargeMin)
         if (fuelFor == wanted && fuelAt?.let { distance(it, fix.at) < 4000 } == true) return
         fuelAt = fix.at; fuelFor = wanted
@@ -148,7 +150,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
             val plugs = if (prefs.charge) Repository.attempt { Repository.chargers() }.map { Chargers.pins(it, prefs.chargeMin, corner(12_000.0, 90.0), corner(12_000.0, -90.0)) } else Result.success(emptyList())
             if (fuelFor != wanted) return@launch
             fuelPins = pumps.getOrDefault(emptyList()) + plugs.getOrDefault(emptyList())
-            stage?.map?.setFuel(fuelPins, prefs.ranges)
+            stage?.map?.setFuel(fuelPins, prefs.ranges, prefs.chargeRange)
             if (pumps.isFailure || plugs.isFailure) fuelAt = null
         }
     }
