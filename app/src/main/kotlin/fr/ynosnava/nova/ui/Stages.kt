@@ -56,7 +56,7 @@ fun StageList(list: List<Stage>, onTap: ((Int) -> Unit)?, onMove: (Int, Int) -> 
                     .then(if (onTap != null) Modifier.clickable { onTap(i) } else Modifier).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Mono(s.tag, Modifier.width(34.dp), color = Nova.Signal, size = 14.sp)
+                Strong(s.tag, Modifier.width(34.dp), color = Nova.Signal, size = 14.sp)
                 Body(s.name, Modifier.weight(1f), size = 16.sp, weight = FontWeight.Medium, lines = 1)
                 if (s.removable) Box(Modifier.size(40.dp, ROW).clickable { onRemove(i) }.semantics { contentDescription = "Retirer ${s.name}" }, contentAlignment = Alignment.Center) {
                     Canvas(Modifier.size(12.dp)) { drawLine(Nova.Muted, Offset.Zero, Offset(size.width, size.height), 2.dp.toPx(), StrokeCap.Round); drawLine(Nova.Muted, Offset(size.width, 0f), Offset(0f, size.height), 2.dp.toPx(), StrokeCap.Round) }
@@ -84,5 +84,5 @@ fun StageList(list: List<Stage>, onTap: ((Int) -> Unit)?, onMove: (Int, Int) -> 
 
 @Composable
 fun AddStage(modifier: Modifier = Modifier, onClick: () -> Unit) = Row(modifier.fillMaxWidth().height(42.dp).clickable(onClick = onClick).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Mono("+", Modifier.width(34.dp), color = Nova.Signal, size = 18.sp); Body("Ajouter une étape", color = Nova.Signal, size = 15.sp)
+    Strong("+", Modifier.width(34.dp), color = Nova.Signal, size = 18.sp); Body("Ajouter une étape", color = Nova.Signal, size = 15.sp)
 }

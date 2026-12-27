@@ -89,10 +89,26 @@ object Repository {
 
     suspend fun routes(from: LatLon, to: LatLon, mode: TravelMode, options: RouteOptions, heading: Double? = null, alternates: Int = 0, via: List<Place> = emptyList()): List<Route> {
         val body = askValhalla("route", Valhalla.routeBody(from, to, mode, options, heading, alternates, via.map { it.at }))
-        return withContext(Dispatchers.Default) { Valhalla.parseRoutes(body, mode).map { it.named(via.map { p -> p.name }) } }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
+        return withContext(Dispatchers.Default) {
+            // Au départ de maintenant ; la préparation du trajet recompte si l'on part plus tard.
+            val timed = Valhalla.parseRoutes(body, mode).map { Traffic.at(it.named(via.map { p -> p.name }), Instant.now()) }
+            if (mode == TravelMode.CAR) timed.sortedBy { it.duration } else timed
+        }.ifEmpty { throw IOException("Aucun itinéraire trouvé") }
     }
 
     suspend fun here(at: LatLon, heading: Double): Valhalla.Here = Valhalla.parseHere(askValhalla("locate", Valhalla.locateBody(at, heading)))
+
+    // --- Partage de position ---
+
+    /** L'adresse des partages. Changée seulement par les essais. */
+    var site = "https://nova-maps.fr"
+
+    /** [action] : creer, pos, fond, fin ou stop. */
+    suspend fun share(action: String, body: String, id: String = "", token: String = ""): Sharing.Reply {
+        val text = call("$site/partage.php?a=$action" + if (id.isEmpty()) "" else "&id=$id", body, if (token.isEmpty()) null else "X-Nova-Jeton" to token, relay = true)
+        val r = runCatching { Sharing.reply(text) }.getOrNull()
+        return r?.takeIf { it.ok } ?: throw IOException("Le serveur de partage n'est pas prêt.")
+    }
 
     // --- Zones radar ---
 

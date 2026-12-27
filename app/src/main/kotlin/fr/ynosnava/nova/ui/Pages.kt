@@ -65,7 +65,7 @@ import androidx.compose.ui.semantics.semantics
 /** Une page pleine, avec son titre et son retour. */
 @Composable
 private fun Page(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().background(Nova.Void).quietClick {}.safeDrawingPadding().padding(horizontal = 14.dp)) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Mono(title, Modifier.weight(1f), size = 20.sp); Action("Retour", color = Nova.Muted, onClick = onBack) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) { Strong(title, Modifier.weight(1f), size = 20.sp); Action("Retour", color = Nova.Muted, onClick = onBack) }
     content()
 }
 
@@ -96,7 +96,7 @@ fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Targ
 private fun PlaceRow(p: Place, here: LatLon?, onClick: () -> Unit) = Column(Modifier.fillMaxWidth().clickable(onClick = onClick)) {
     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Body(p.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (p.detail.isNotBlank()) Body(p.detail, color = Nova.Muted, size = 13.sp, lines = 1) }
-        if (here != null) Mono(formatDistance(distance(here, p.at)), Modifier.padding(start = 10.dp), color = Nova.Muted, size = 12.sp, bold = false)
+        if (here != null) Strong(formatDistance(distance(here, p.at)), Modifier.padding(start = 10.dp), color = Nova.Muted, size = 12.sp, bold = false)
     }
     Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
 }
@@ -113,7 +113,7 @@ fun AroundScreen(vm: NovaViewModel, center: LatLon?) = Page(vm.stop?.name ?: "Ho
                 Column(Modifier.fillMaxWidth().clickable { vm.openStop(s) }) {
                     Row(Modifier.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) { Body(s.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (s.kinds.isNotEmpty()) Body(s.kinds.sorted().joinToString(" · ") { it.label }, color = Nova.Muted, size = 13.sp, lines = 1) }
-                        (LocationSource.fix.value?.at ?: center)?.let { Mono(formatDistance(distance(it, s.at)), color = Nova.Muted, size = 12.sp, bold = false) }
+                        (LocationSource.fix.value?.at ?: center)?.let { Strong(formatDistance(distance(it, s.at)), color = Nova.Muted, size = 12.sp, bold = false) }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
                 }
@@ -130,7 +130,7 @@ fun AroundScreen(vm: NovaViewModel, center: LatLon?) = Page(vm.stop?.name ?: "Ho
                         LineBadge(d.line, d.color, d.textColor, d.kind, Modifier.widthIn(max = 96.dp))
                         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Body(d.headsign, weight = FontWeight.Medium, lines = 1); Body((d.track?.let { "Voie $it · " } ?: "") + if (d.cancelled) "Supprimé" else if (d.realTime) "En direct" else "Horaire prévu", color = if (d.cancelled) Nova.Offline else if (d.realTime) Nova.Online else Nova.Muted, size = 12.sp) }
                         val wait = Duration.between(now, d.time).toMinutes()
-                        Column(horizontalAlignment = Alignment.End) { Mono(if (d.cancelled) "–" else if (wait < 1) "à quai" else if (wait < 60) "$wait min" else d.time.hm(), color = if (d.cancelled) Nova.Offline else Nova.Ink, size = 16.sp); if (wait in 1..59) Mono(d.time.hm(), color = Nova.Muted, size = 12.sp, bold = false) }
+                        Column(horizontalAlignment = Alignment.End) { Strong(if (d.cancelled) "–" else if (wait < 1) "à quai" else if (wait < 60) "$wait min" else d.time.hm(), color = if (d.cancelled) Nova.Offline else Nova.Ink, size = 16.sp); if (wait in 1..59) Strong(d.time.hm(), color = Nova.Muted, size = 12.sp, bold = false) }
                     }
                     Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
                 }
@@ -184,7 +184,7 @@ private fun Report(r: LineReport) = Column(Modifier.fillMaxWidth().padding(verti
 }
 
 @Composable
-private fun Section(title: String) { Spacer(Modifier.height(20.dp)); Mono(title, color = Nova.Signal, size = 14.sp, lines = 2); Spacer(Modifier.height(10.dp)) }
+private fun Section(title: String) { Spacer(Modifier.height(20.dp)); Strong(title, color = Nova.Signal, size = 14.sp, lines = 2); Spacer(Modifier.height(10.dp)) }
 
 @Composable
 private fun Toggle(title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { onChange(!on) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -266,7 +266,7 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         if (!fresh) UpdateBlock()
         Toggle("Chercher à l'ouverture", "Demande à GitHub s'il existe une version plus récente, au plus deux fois par jour. Rien ne s'installe sans vous.", prefs.autoUpdate) { v -> Settings.update { it.copy(autoUpdate = v) } }
         Spacer(Modifier.height(10.dp))
-        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; bornes, Point d'Accès National et Qualicharge ; contrôles automatiques, ministère de l'Intérieur.", color = Nova.Muted, size = 13.sp)
+        Body("Données : © contributeurs OpenStreetMap ; carte OpenFreeMap et OpenMapTiles ; photos aériennes IGN ; tracé des lignes Île-de-France Mobilités ; itinéraires Valhalla (FOSSGIS) ; recherche Photon et Base Adresse Nationale ; transports Transitous, Île-de-France Mobilités et SNCF ; carburants, ministère de l'Économie ; bornes, Point d'Accès National et Qualicharge ; contrôles automatiques, ministère de l'Intérieur ; trafic habituel, comptages de la Ville de Paris (ODbL) et indice TomTom 2025.", color = Nova.Muted, size = 13.sp)
         Spacer(Modifier.height(10.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Chip("OpenStreetMap", false) { uri.openUri("https://www.openstreetmap.org/copyright") }
@@ -397,7 +397,7 @@ private fun ColorSetting(title: String, value: Int, onChange: (Int) -> Unit) {
             typed = t.take(7)
             Regex("#?([0-9a-fA-F]{6})").matchEntire(typed.trim())?.let { onChange(it.groupValues[1].toInt(16) or 0xFF000000.toInt()) }
         }, Modifier.width(130.dp).clip(Nova.Button).background(Nova.Panel).border(1.dp, Nova.LineStrong, Nova.Button).padding(horizontal = 12.dp, vertical = 12.dp).semantics { contentDescription = "$title, code" },
-            singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 15.sp, fontFamily = Nova.Mono), cursorBrush = SolidColor(Nova.Signal))
+            singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 15.sp, fontFamily = Nova.Sans), cursorBrush = SolidColor(Nova.Signal))
     }
     Spacer(Modifier.height(10.dp))
 }
@@ -458,7 +458,7 @@ private fun PriceField(title: String, value: Double, color: androidx.compose.ui.
         Body(title, color = color, size = 12.sp)
         Spacer(Modifier.height(4.dp))
         Box(Modifier.fillMaxWidth().height(48.dp).clip(Nova.Button).background(Nova.Panel).border(1.dp, if (valid) color.copy(alpha = .6f) else Nova.Warn, Nova.Button).padding(horizontal = 12.dp), contentAlignment = Alignment.CenterStart) {
-            BasicTextField(text, { text = it.take(6); Fuel.parsePrice(it)?.let(onChange) }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 16.sp, fontFamily = Nova.Mono), cursorBrush = SolidColor(Nova.Signal), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+            BasicTextField(text, { text = it.take(6); Fuel.parsePrice(it)?.let(onChange) }, Modifier.fillMaxWidth(), singleLine = true, textStyle = TextStyle(color = Nova.Ink, fontSize = 16.sp, fontFamily = Nova.Sans), cursorBrush = SolidColor(Nova.Signal), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
         }
     }
 }

@@ -31,7 +31,7 @@ import java.time.format.DateTimeFormatter
 val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit, onStages: () -> Unit, onOthers: () -> Unit) {
+fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> Unit, onOverview: () -> Unit, onStages: () -> Unit, onOthers: () -> Unit, onShare: () -> Unit) {
     val g = s.guidance
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(10.dp)) {
         Banner(s)
@@ -45,6 +45,7 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
         Spacer(Modifier.weight(1f))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ShareButton(onShare)
                 Action("Itinéraires", color = Nova.Ink, onClick = onOthers)
                 Action("Étapes", color = Nova.Ink, onClick = onStages)
                 if (!following) Action("Recentrer", filled = true, onClick = onRecenter) else Action("Vue d'ensemble", color = Nova.Ink, onClick = onOverview)
@@ -58,7 +59,7 @@ fun NavScreen(s: NavState, prefs: Prefs, following: Boolean, onRecenter: () -> U
             Row(Modifier.fillMaxWidth().panel().clickable(onClick = onStages).padding(horizontal = 18.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Body(if (s.stops.size > 1) "Étape, puis ${s.stops.size - 1} autre${if (s.stops.size > 2) "s" else ""}" else "Étape", color = Nova.Muted, size = 13.sp)
                 Spacer(Modifier.width(10.dp)); Body(next.name, Modifier.weight(1f), weight = FontWeight.SemiBold, lines = 1)
-                if (to != null) { Spacer(Modifier.width(10.dp)); Mono(formatDistance(to.coerceAtLeast(0.0)), size = 14.sp, color = Nova.Signal) }
+                if (to != null) { Spacer(Modifier.width(10.dp)); Strong(formatDistance(to.coerceAtLeast(0.0)), size = 14.sp, color = Nova.Signal) }
             }
             Spacer(Modifier.height(8.dp))
         }
@@ -84,7 +85,7 @@ private fun Banner(s: NavState) {
             TurnIcon(next.turn, next.roundaboutExit, 60.dp)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
-                Mono(formatDistance(g.nextDistance), size = 30.sp, color = Nova.Signal)
+                Strong(formatDistance(g.nextDistance), size = 30.sp, color = Nova.Signal)
                 Body(next.headline, size = 20.sp, weight = FontWeight.SemiBold, lines = 2)
             }
         }
@@ -112,7 +113,7 @@ fun RoadSign(sign: Sign) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 sign.exit?.let { Body("Sortie $it", color = Nova.Muted, size = 14.sp, weight = FontWeight.Medium) }
-                sign.refs.take(2).forEach { Mono(it, color = accent, size = 16.sp) }
+                sign.refs.take(2).forEach { Strong(it, color = accent, size = 16.sp) }
             }
             sign.towards.take(3).forEach { Body(it, size = 16.sp, weight = FontWeight.SemiBold, lines = 1) }
         }
@@ -123,12 +124,12 @@ fun RoadSign(sign: Sign) {
 fun RadarStrip(distance: Double) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, Color(Nova.skin.police).copy(alpha = .8f), Nova.Button).padding(start = 8.dp, end = 14.dp, top = 6.dp, bottom = 6.dp).semantics(mergeDescendants = true) { contentDescription = "Zone radar" }, verticalAlignment = Alignment.CenterVertically) {
     val size = with(LocalDensity.current) { 30.dp.roundToPx() }
     Image(remember(size) { Icons.radar(size).asImageBitmap() }, null, Modifier.size(30.dp))
-    Spacer(Modifier.width(10.dp)); Mono(if (distance > 0) formatDistance(distance) else "En cours", size = 15.sp)
+    Spacer(Modifier.width(10.dp)); Strong(if (distance > 0) formatDistance(distance) else "En cours", size = 15.sp)
 }
 
 @Composable
 private fun Strip(label: String, value: String, color: Color) = Row(Modifier.clip(Nova.Button).background(Nova.Panel).border(1.dp, color.copy(alpha = .7f), Nova.Button).padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
-    Body(label, color = color, weight = FontWeight.SemiBold); Spacer(Modifier.width(12.dp)); Mono(value, size = 14.sp)
+    Body(label, color = color, weight = FontWeight.SemiBold); Spacer(Modifier.width(12.dp)); Strong(value, size = 14.sp)
 }
 
 @Composable
@@ -137,7 +138,7 @@ private fun BottomBar(s: NavState, prefs: Prefs) {
     val left = g?.remainingTime ?: s.route.duration
     Row(Modifier.fillMaxWidth().panel().padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
-            Mono(formatDuration(left), size = 24.sp, color = Nova.Online)
+            Strong(formatDuration(left), size = 24.sp, color = Nova.Online)
             Body("${formatDistance(g?.remainingDistance ?: s.route.length)} · arrivée ${LocalTime.now().plusSeconds(left.toLong()).format(HM)}", color = Nova.Muted, size = 14.sp)
         }
         Action(if (prefs.voice) "Voix" else "Muet", color = if (prefs.voice) Nova.Signal else Nova.Muted) { Settings.update { it.copy(voice = !it.voice) } }
@@ -150,7 +151,7 @@ private fun BottomBar(s: NavState, prefs: Prefs) {
 @Composable
 fun StagesCard(s: NavState, modifier: Modifier, onAdd: () -> Unit, onClose: () -> Unit) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(12.dp)) {
     val points = s.stops + s.destination
-    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Mono("Étapes", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted, onClick = onClose) }
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Strong("Étapes", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted, onClick = onClose) }
     Spacer(Modifier.height(8.dp))
     StageList(points.mapIndexed { i, p -> Stage(if (i == points.lastIndex) "À" else "${i + 1}", p.name, points.size > 1) }, null,
         onMove = { a, b -> NavSession.revise(Stops.move(points, a, b)) }, onRemove = { i -> NavSession.revise(points.filterIndexed { k, _ -> k != i }) })
@@ -163,7 +164,7 @@ fun StagesCard(s: NavState, modifier: Modifier, onAdd: () -> Unit, onClose: () -
 fun OthersCard(vm: NovaViewModel, s: NavState, modifier: Modifier) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(12.dp)) {
     val load = vm.others ?: return@Column
     val left = s.guidance?.remainingTime ?: s.route.duration
-    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Mono("Itinéraires", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.closeOthers() } }
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) { Strong("Itinéraires", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.closeOthers() } }
     Spacer(Modifier.height(8.dp))
     Choice("Actuel", s.route, left, s.guidance?.remainingDistance ?: s.route.length, null, vm.other == 0) { vm.other = 0 }
     Status(load, "Aucun autre itinéraire d'ici.") { list ->
@@ -177,12 +178,12 @@ private fun Choice(tag: String?, r: Route, time: Double, length: Double, gap: In
     Modifier.fillMaxWidth().clip(Nova.Card).background(if (on) Nova.Fill.copy(alpha = if (Nova.skin.light) .3f else .10f) else Color.Transparent).border(1.dp, if (on) Nova.Signal else Nova.LineStrong, Nova.Card).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Column(Modifier.weight(1f)) {
-        Mono(formatDuration(time), size = 18.sp)
+        Strong(formatDuration(time), size = 18.sp)
         val toll = if (r.mode != TravelMode.CAR) null else if (r.hasTollRoad) "péage" else "sans péage"
         Body(listOfNotNull(tag, r.via.takeIf { it.isNotBlank() }?.let { "par $it" }, toll).joinToString(" · "), color = Nova.Muted, size = 13.sp, lines = 1)
     }
     Column(horizontalAlignment = Alignment.End) {
-        if (gap != null) Mono(if (gap == 0) "pareil" else if (gap > 0) "+$gap min" else "−${-gap} min", size = 15.sp, color = if (gap > 0) Nova.Warn else Nova.Online)
+        if (gap != null) Strong(if (gap == 0) "pareil" else if (gap > 0) "+$gap min" else "−${-gap} min", size = 15.sp, color = if (gap > 0) Nova.Warn else Nova.Online)
         Body(formatDistance(length), color = Nova.Muted, size = 13.sp)
     }
 }

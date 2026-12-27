@@ -61,7 +61,7 @@ object Nova {
     val Ink get() = Color(skin.ink)
     val Muted get() = Color(skin.muted)
     val Over get() = Color(skin.over)
-    val Mono = FontFamily(Font(R.font.jetbrains_mono_medium, FontWeight.Medium), Font(R.font.jetbrains_mono_extrabold, FontWeight.ExtraBold))
+    /** Une seule police partout : Inter. */
     val Sans = FontFamily(Font(R.font.inter_regular, FontWeight.Normal), Font(R.font.inter_medium, FontWeight.Medium), Font(R.font.inter_semibold, FontWeight.SemiBold))
     val Card = RoundedCornerShape(14.dp)
     val Button = RoundedCornerShape(8.dp)
@@ -82,9 +82,13 @@ fun NovaTheme(content: @Composable () -> Unit) {
 fun Body(text: String, modifier: Modifier = Modifier, color: Color = Nova.Ink, size: TextUnit = 15.sp, weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE) =
     Text(text, modifier, color = color, fontSize = size, fontWeight = weight, fontFamily = Nova.Sans, maxLines = lines, overflow = TextOverflow.Ellipsis, lineHeight = size * 1.35f)
 
+/** Des chiffres tous de même largeur : une durée qui change ne fait pas trembler le reste. */
+private val FIGURES = TextStyle(fontFeatureSettings = "tnum")
+
+/** Titres, durées, distances : la même police, plus grasse. */
 @Composable
-fun Mono(text: String, modifier: Modifier = Modifier, color: Color = Nova.Ink, size: TextUnit = 15.sp, bold: Boolean = true, lines: Int = 1) =
-    Text(text, modifier, color = color, fontSize = size, fontWeight = if (bold) FontWeight.ExtraBold else FontWeight.Medium, fontFamily = Nova.Mono, maxLines = lines, overflow = TextOverflow.Ellipsis)
+fun Strong(text: String, modifier: Modifier = Modifier, color: Color = Nova.Ink, size: TextUnit = 15.sp, bold: Boolean = true, lines: Int = 1) =
+    Text(text, modifier, color = color, fontSize = size, fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Medium, fontFamily = Nova.Sans, maxLines = lines, overflow = TextOverflow.Ellipsis, style = FIGURES)
 
 fun Modifier.panel(border: Color = Nova.Line) = clip(Nova.Card).background(Nova.Panel.copy(alpha = 0.97f)).border(1.dp, border, Nova.Card)
 
@@ -96,7 +100,7 @@ fun Action(label: String, modifier: Modifier = Modifier, filled: Boolean = false
         modifier.heightIn(min = 48.dp).clip(Nova.Button).background(if (filled && enabled) (if (color == Nova.Signal) Nova.Fill else shade) else Nova.Raised)
             .border(BorderStroke(1.dp, if (filled) Color.Transparent else shade.copy(alpha = .45f)), Nova.Button).clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
-    ) { Mono(label, color = if (filled && enabled) Nova.OnFill else shade, size = 14.sp, bold = filled) }
+    ) { Strong(label, color = if (filled && enabled) Nova.OnFill else shade, size = 14.sp, bold = filled) }
 }
 
 @Composable
@@ -125,7 +129,7 @@ fun LineBadge(line: String, color: String?, textColor: String?, kind: LegKind, m
     val inkLum = wanted.red * .299f + wanted.green * .587f + wanted.blue * .114f
     val ink = if (kotlin.math.abs(inkLum - luminance) < .3f) (if (luminance > .55f) Color.Black else Color.White) else wanted
     Box(modifier.clip(if (kind == LegKind.METRO && line.length <= 2) RoundedCornerShape(50) else RoundedCornerShape(5.dp)).background(back).defaultMinSize(minWidth = 28.dp, minHeight = 28.dp).padding(horizontal = 7.dp, vertical = 3.dp), contentAlignment = Alignment.Center) {
-        Mono(line.ifBlank { kind.label }, color = ink, size = 13.sp)
+        Strong(line.ifBlank { kind.label }, color = ink, size = 13.sp)
     }
 }
 

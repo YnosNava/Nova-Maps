@@ -71,6 +71,13 @@ data class Route(
     val hasFerry: Boolean,
     /** Où se trouvent les étapes, le long du tracé. */
     val stops: List<Double> = emptyList(),
+    /** Les durées du serveur, étape par étape, avant le trafic habituel ; null : pas encore ajustées. */
+    val base: List<Double>? = null,
+    /** Les secondes dues au trafic, et l'incertitude sur le total. */
+    val jam: Double = 0.0,
+    val margin: Double = 0.0,
+    /** L'heure de départ comptée, en millisecondes. */
+    val start: Long = 0,
 ) {
     val length: Double get() = path.length
     val via: String

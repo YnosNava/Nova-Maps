@@ -175,7 +175,7 @@ private class Hud(context: Context) : View(context) {
     private var toll: String? = null
     private var sign: Sign? = null
     private val dp = resources.displayMetrics.density
-    private val mono = ResourcesCompat.getFont(context, R.font.jetbrains_mono_extrabold)
+    private val bold = ResourcesCompat.getFont(context, R.font.inter_semibold)
     private val sans = ResourcesCompat.getFont(context, R.font.inter_semibold)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -206,14 +206,14 @@ private class Hud(context: Context) : View(context) {
         val over = limit > 0 && kmh > limit + 2
         canvas.drawRoundRect(box, 12 * dp, 12 * dp, fill(if (over) skin.over else Icons.PANEL))
         canvas.drawRoundRect(box, 12 * dp, 12 * dp, line(if (over) Icons.OFFLINE else (if (skin.light) 0x3D000000 else 0x2EFFFFFF), 1f))
-        text(26f, if (over) Icons.OFFLINE else Icons.TEXT, mono); canvas.drawText("$kmh", box.centerX(), baseline(box.top + 23 * dp), ink)
+        text(26f, if (over) Icons.OFFLINE else Icons.TEXT, bold); canvas.drawText("$kmh", box.centerX(), baseline(box.top + 23 * dp), ink)
         text(10f, skin.muted, sans); canvas.drawText("km/h", box.centerX(), baseline(box.bottom - 12 * dp), ink)
         if (limit > 0) {
             val r = 29 * dp
             val cy = box.top - 7 * dp - r
             canvas.drawCircle(box.centerX(), cy, r, fill(Icons.PANEL))
             canvas.drawCircle(box.centerX(), cy, r - 1.75f * dp, line(Icons.OFFLINE, 3.5f))
-            text(if (limit > 99) 19f else 23f, Icons.TEXT, mono); canvas.drawText("$limit", box.centerX(), baseline(cy), ink)
+            text(if (limit > 99) 19f else 23f, Icons.TEXT, bold); canvas.drawText("$limit", box.centerX(), baseline(cy), ink)
         }
         // Sous la barre de boutons de l'hôte, à droite : panneau, danger, péage.
         var top = a.top + 76 * dp
@@ -224,12 +224,12 @@ private class Hud(context: Context) : View(context) {
 
     private val logo by lazy { Icons.radar((26 * dp).toInt()) }
     private fun radar(c: Canvas, s: String, right: Float, top: Float): Float {
-        text(15f, Icons.TEXT, mono)
+        text(15f, Icons.TEXT, bold)
         val w = ink.measureText(s) + 52 * dp
         val b = RectF(right - w, top, right, top + 36 * dp)
         c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(skin.police, 1.2f))
         c.drawBitmap(logo, b.left + 6 * dp, b.centerY() - 13 * dp, null)
-        text(15f, Icons.TEXT, mono, Paint.Align.RIGHT); c.drawText(s, right - 12 * dp, baseline(b.centerY()), ink)
+        text(15f, Icons.TEXT, bold, Paint.Align.RIGHT); c.drawText(s, right - 12 * dp, baseline(b.centerY()), ink)
         return b.bottom
     }
 

@@ -53,7 +53,9 @@ object NavSession {
         scope.launch { LocationSource.fix.filterNotNull().collect(::onFix) }
     }
 
-    fun start(route: Route, destination: Place, stops: List<Place> = emptyList()) {
+    fun start(planned: Route, destination: Place, stops: List<Place> = emptyList()) {
+        // On part maintenant, quelle que soit l'heure essayée pendant la préparation.
+        val route = Traffic.at(planned, java.time.Instant.now())
         reroute?.cancel()
         retryAt = 0
         LocationSource.start("nav")

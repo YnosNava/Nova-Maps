@@ -65,6 +65,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); LocationSource.start("phone"); Updater.resume(); Updater.checkQuietly() }
+    override fun onStart() { super.onStart(); LocationSource.start("phone"); fr.ynosnava.nova.nav.ShareSession.resume(); Updater.resume(); Updater.checkQuietly() }
     override fun onStop() { LocationSource.stop("phone"); super.onStop() }
 }

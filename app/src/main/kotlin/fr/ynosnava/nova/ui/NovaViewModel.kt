@@ -174,9 +174,25 @@ class NovaViewModel : ViewModel() {
 
     fun pick(at: LatLon) { viewModelScope.launch { go(Repository.reverse(at)) } }
 
-    fun pickMode(m: TravelMode) { mode = m; plan() }
+    fun pickMode(m: TravelMode) { mode = m; selected = 0; plan() }
     fun options(change: (RouteOptions) -> RouteOptions) { Settings.update { it.copy(options = change(it.options)) }; cache.remove(TravelMode.CAR); durations.remove(TravelMode.CAR); plan() }
-    fun schedule(at: Instant?, arrive: Boolean) { time = at; arriveBy = arrive; journeys = Load(); plan() }
+    fun schedule(at: Instant?, arrive: Boolean) {
+        time = at; arriveBy = arrive; journeys = Load(); durations.remove(TravelMode.TRANSIT)
+        // La voiture se recompte sur place, sans redemander l'itinéraire.
+        cache[TravelMode.CAR]?.let { old ->
+            val kept = old.getOrNull(selected)?.path
+            val list = timed(TravelMode.CAR, old)
+            cache[TravelMode.CAR] = list; durations[TravelMode.CAR] = list.first().duration
+            if (mode == TravelMode.CAR) { selected = list.indexOfFirst { it.path === kept }.coerceAtLeast(0); routes = Load(list) }
+        }
+        plan()
+    }
+
+    /** Les durées en voiture, à l'heure choisie, la plus courte d'abord. */
+    private fun timed(m: TravelMode, list: List<Route>): List<Route> = if (m != TravelMode.CAR) list else list.map { r ->
+        val t = time
+        if (t == null) Traffic.at(r, Instant.now()) else if (arriveBy) Traffic.Plan(r).until(t) else Traffic.at(r, t)
+    }.sortedBy { it.duration }
     fun bike(on: Boolean) { withBike = on; journeys = Load(); plan() }
     fun swap() = arrange(points().reversed())
 
@@ -229,18 +245,18 @@ class NovaViewModel : ViewModel() {
                 if (m == TravelMode.TRANSIT) { if (journeys.value == null && via.isEmpty()) loadJourneys(start, end) }
                 // Personne ne marche 80 km ; inutile de solliciter le serveur.
                 else if (crow < (when (m) { TravelMode.WALK -> 40_000; TravelMode.BIKE -> 150_000; else -> 3_000_000 })) {
-                    Repository.attempt { Repository.routes(start, end, m, Settings.now.options, alternates = if (m == TravelMode.CAR) 2 else 0, via = via) }.onSuccess { cache[m] = it; durations[m] = it.first().duration }
+                    Repository.attempt { Repository.routes(start, end, m, Settings.now.options, alternates = if (m == TravelMode.CAR) 2 else 0, via = via) }.onSuccess { val l = timed(m, it); cache[m] = l; durations[m] = l.first().duration }
                 }
             }
         }
     }
 
     private suspend fun loadRoutes(a: LatLon, b: LatLon, m: TravelMode, via: List<Place>) {
-        cache[m]?.let { selected = 0; routes = Load(it); durations[m] = it.first().duration; return }
+        cache[m]?.let { selected = selected.coerceIn(0, it.lastIndex); routes = Load(it); durations[m] = it.first().duration; return }
         selected = 0
         routes = Load(busy = true)
         Repository.attempt { Repository.routes(a, b, m, Settings.now.options, alternates = 2, via = via) }
-            .onSuccess { cache[m] = it; durations[m] = it.first().duration; routes = Load(it) }.onFailure { routes = Load(error = Repository.explain(it)) }
+            .onSuccess { val l = timed(m, it); cache[m] = l; durations[m] = l.first().duration; routes = Load(l) }.onFailure { routes = Load(error = Repository.explain(it)) }
     }
 
     private suspend fun loadJourneys(a: LatLon, b: LatLon) {
@@ -393,6 +409,8 @@ class NovaViewModel : ViewModel() {
 
     var tracks by mutableStateOf<List<Track>>(emptyList()); private set
     var railNote by mutableStateOf(""); private set
+    /** Le panneau du partage de position. */
+    var sharing by mutableStateOf(false)
     /** Le panneau des calques est-il ouvert ? */
     var layers by mutableStateOf(false)
     private var railJob: kotlinx.coroutines.Job? = null

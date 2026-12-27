@@ -9,6 +9,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Le partage de position, écran éteint. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Les mises à jour depuis l'appli. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
@@ -53,6 +55,7 @@
 
         <receiver android:name=".data.UpdateReceiver" android:exported="false" />
         <service android:name=".nav.NavService" android:exported="false" android:foregroundServiceType="location" />
+        <service android:name=".nav.ShareService" android:exported="false" android:foregroundServiceType="location" />
 
         <service
             android:name=".car.NovaCarService"

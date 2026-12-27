@@ -1,0 +1,127 @@
+package fr.ynosnava.nova
+
+import android.Manifest
+import android.graphics.Bitmap
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import fr.ynosnava.nova.core.*
+import fr.ynosnava.nova.data.Repository
+import fr.ynosnava.nova.map.Cursor
+import fr.ynosnava.nova.nav.LocationSource
+import fr.ynosnava.nova.nav.NavSession
+import fr.ynosnava.nova.nav.ShareService
+import fr.ynosnava.nova.nav.ShareSession
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.net.ServerSocket
+import java.time.LocalDate
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.concurrent.thread
+
+/** Le partage de position et l'heure de départ, sur un vrai Android. */
+@RunWith(AndroidJUnit4::class)
+class ShareTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val out = File(inst.targetContext.getExternalFilesDir(null), "tour").apply { mkdirs() }
+    private val paris = LatLon(48.8020, 2.3290)
+    private fun shot(name: String) { inst.uiAutomation.takeScreenshot()?.let { b -> File(out, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } } }
+    private fun ui(block: () -> Unit) = inst.runOnMainSync(block)
+    private fun until(what: String, seconds: Int = 60, ok: () -> Boolean) {
+        repeat(seconds * 4) { var v = false; ui { v = ok() }; if (v) return; Thread.sleep(250) }
+        shot("echec-partage"); assertTrue("Attente vaine : $what", false)
+    }
+
+    /** Tient le rôle de partage.php : garde ce qu'il reçoit. */
+    private class Server : AutoCloseable {
+        val got = CopyOnWriteArrayList<Triple<String, String, String?>>()
+        @Volatile var down = false
+        private val socket = ServerSocket(0)
+        val url = "http://127.0.0.1:${socket.localPort}"
+        init {
+            thread(isDaemon = true) {
+                while (!socket.isClosed) runCatching {
+                    socket.accept().use { c ->
+                        val i = c.getInputStream().buffered()
+                        fun line(): String { val b = StringBuilder(); while (true) { val x = i.read(); if (x < 0 || x == 10) break; if (x != 13) b.append(x.toChar()) }; return b.toString() }
+                        val query = line().split(' ')[1].substringAfter('?')
+                        var size = 0; var token: String? = null
+                        while (true) { val h = line(); if (h.isEmpty()) break; if (h.startsWith("content-length", true)) size = h.substringAfter(':').trim().toInt(); if (h.startsWith("x-nova-jeton", true)) token = h.substringAfter(':').trim() }
+                        val body = ByteArray(size).also { var n = 0; while (n < size) n += i.read(it, n, size - n) }
+                        val action = query.substringAfter("a=").substringBefore('&')
+                        if (!down) got += Triple(action, String(body), token)
+                        val text = when (action) { "creer" -> "{\"id\":\"abcdefghijklmnop\",\"jeton\":\"secret\"}"; "stop" -> "{\"fini\":true}"; else -> "{\"ok\":true}" }
+                        c.getOutputStream().write("HTTP/1.1 ${if (down) "500 Non" else "200 OK"}\r\nContent-Length: ${text.length}\r\nConnection: close\r\n\r\n$text".toByteArray())
+                    }
+                }
+            }
+        }
+        fun last(kind: String) = got.lastOrNull { it.first == kind }?.second
+        fun count(kind: String) = got.count { it.first == kind }
+        override fun close() = socket.close()
+    }
+
+    @Test fun partage() {
+        for (p in listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS)) inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, p)
+        LocationSource.simulated = true
+        val server = Server(); val site = Repository.site; Repository.site = server.url
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                lateinit var act: MainActivity
+                scenario.onActivity { act = it }
+                val vm = act.vm
+                ui { vm.home(); LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())) }
+                Thread.sleep(4000); shot("60-bouton")
+                ui { vm.sharing = true }; Thread.sleep(1500); shot("61-partager")
+                inst.uiAutomation.executeShellCommand("input tap 0 0").close()
+                // L'heure de départ : demain 18 h coûte plus que demain 4 h.
+                ui { vm.sharing = false; vm.pickMode(TravelMode.CAR); vm.go(Place("Porte de Bagnolet", "Paris", LatLon(48.8640, 2.4090))) }
+                until("itinéraires") { !vm.routes.value.isNullOrEmpty() }
+                fun at(h: Int) = LocalDate.now().plusDays(1).atTime(h, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+                var night = 0.0; var evening = 0.0
+                ui { vm.schedule(at(4), false) }; Thread.sleep(500); ui { night = vm.routes.value!!.first().duration }
+                ui { vm.schedule(at(18), false) }; Thread.sleep(3500); ui { evening = vm.routes.value!!.first().let { assertTrue(it.margin > 0 && it.jam > 0); it.duration } }
+                assertTrue("nuit $night, soir $evening", evening > night * 1.2); shot("62-depart-18h")
+                inst.uiAutomation.executeShellCommand("input swipe 500 2050 500 1500 400").close(); Thread.sleep(2500); shot("63-heures")
+                ui { vm.schedule(at(9), true) }; Thread.sleep(1500); ui { val r = vm.routes.value!!.first(); assertEquals(at(9).toEpochMilli() / 1000.0, r.start / 1000.0 + r.duration, 10.0) }; shot("64-arriver-9h")
+                // On part maintenant, donc aux durées de maintenant.
+                ui { vm.start() }; until("guidage") { NavSession.state.value?.guidance != null }
+                val r = NavSession.state.value!!.route
+                assertTrue(System.currentTimeMillis() - r.start < 20_000)
+                fun fix(d: Double) = ui { LocationSource.push(Fix(r.path.pointAt(d), 14.0, r.path.bearingAt(d), 4.0, System.currentTimeMillis())) }
+                fix(300.0); fix(314.0)
+
+                val art = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).also { it.eraseColor(0xFFE5484D.toInt()) }
+                val png = File(act.cacheDir, "p.png").also { f -> f.outputStream().use { art.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+                Cursor.import(act, android.net.Uri.fromFile(png), Cursor.SHARE)
+                runBlocking { ShareSession.start(System.currentTimeMillis() + 900_000, 15, true) }
+                until("premier envoi") { server.count("pos") >= 1 }
+                val s = ShareSession.state.value!!
+                val pos = JSONObject(Sharing.open(s.key, Sharing.POS, server.last("pos")!!)); val back = JSONObject(Sharing.open(s.key, Sharing.BACK, server.last("fond")!!))
+                assertTrue("$pos", pos.getInt("l") in 250..400 && pos.getDouble("v") == 14.0 && pos.getInt("s") > 60)
+                assertTrue(back.getString("z") == "Porte de Bagnolet" && back.getInt("n") == 15 && back.getString("r").length > 40 && back.getString("i").length > 60)
+                assertTrue("le jeton part, pas la clé", server.got.all { it.first == "creer" || it.third == "secret" } && server.got.none { s.key in it.second })
+                Thread.sleep(1500); shot("65-trajet-partage")
+                ui { vm.sharing = true }; Thread.sleep(1500); shot("66-panneau-partage")
+                val n = server.count("pos"); fix(700.0); until("envoi suivant", 25) { server.count("pos") > n }
+                assertEquals("le fond ne repart pas", 1, server.count("fond"))
+                // Une panne du serveur se voit, puis passe.
+                server.down = true; until("panne dite", 25) { ShareSession.status.value.problem != null }; server.down = false
+                until("reprise", 25) { ShareSession.status.value.problem == null }
+                // Un rythme lent : le GPS dort entre deux envois.
+                runBlocking { ShareSession.change(System.currentTimeMillis() + 7_200_000, 900, false) }
+                until("nouveau rythme", 20) { server.last("fond")?.let { JSONObject(Sharing.open(s.key, Sharing.BACK, it)).getInt("n") } == 900 }
+                until("GPS au repos", 60) { !LocationSource.usedBy("share") }
+                assertTrue(ShareService.running && ShareSession.state.value!!.id == s.id)
+                ui { NavSession.stop(); vm.home() }; Thread.sleep(3000); shot("67-accueil-partage")
+                ui { ShareSession.stop() }; until("arrêt") { server.count("stop") == 1 && !ShareService.running && ShareSession.state.value == null }
+                shot("68-fin")
+            }
+        } finally { Repository.site = site; server.close() }
+    }
+}

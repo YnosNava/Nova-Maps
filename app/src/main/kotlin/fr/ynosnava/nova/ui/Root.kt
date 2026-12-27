@@ -145,14 +145,14 @@ fun NovaRoot(vm: NovaViewModel) {
         if (s != null) w?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         onDispose { w?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
-    BackHandler(enabled = s != null || vm.station != null || vm.layers || vm.screen != Screen.MAP) {
-        when { vm.station != null -> vm.station = null; adding -> vm.back(); s != null && vm.stages -> vm.stages = false; vm.others != null -> vm.closeOthers(); vm.layers -> vm.layers = false; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
+    BackHandler(enabled = s != null || vm.station != null || vm.layers || vm.sharing || vm.screen != Screen.MAP) {
+        when { vm.sharing -> vm.sharing = false; vm.station != null -> vm.station = null; adding -> vm.back(); s != null && vm.stages -> vm.stages = false; vm.others != null -> vm.closeOthers(); vm.layers -> vm.layers = false; s != null -> NavSession.stop(); vm.screen == Screen.AROUND && vm.stop != null -> vm.openStop(null); else -> vm.back() }
     }
 
     Box(Modifier.fillMaxSize().background(Nova.Void)) {
         AndroidView({ map.view }, Modifier.fillMaxSize())
         when {
-            s != null && !onResults -> NavScreen(s, prefs, following, onStages = { vm.stages = true }, onOthers = { vm.compare() }, onRecenter = { map.follow(true) }, onOverview = {
+            s != null && !onResults -> NavScreen(s, prefs, following, onStages = { vm.stages = true }, onOthers = { vm.compare() }, onShare = { vm.sharing = true }, onRecenter = { map.follow(true) }, onOverview = {
                 fun px(v: Int) = with(density) { v.dp.roundToPx() }
                 map.fit(s.route.path.slice(guidance?.along ?: 0.0, s.route.length), px(40), px(200), px(40), px(160))
             })
@@ -173,6 +173,7 @@ fun NovaRoot(vm: NovaViewModel) {
             else -> Unit
         }
         if (vm.layers && vm.screen == Screen.MAP && s == null) LayersCard(vm, prefs, Modifier.align(Alignment.BottomCenter))
+        if (vm.sharing) SharePanel(Modifier.align(Alignment.BottomCenter)) { vm.sharing = false }
         vm.station?.let { StationCard(it, prefs, Modifier.align(Alignment.BottomCenter), onVia = if (s == null) null else ({ vm.station = null; NavSession.addStop(it.place()) }), onGo = { vm.station = null; if (s != null) NavSession.stop(); vm.pickStation(it) }, onClose = { vm.station = null }) }
     }
 }
@@ -201,7 +202,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
         (news as? fr.ynosnava.nova.data.Updater.State.Available)?.let { n ->
             Spacer(Modifier.height(8.dp))
             Row(Modifier.fillMaxWidth().panel(Nova.Signal).clickable { vm.settings(Tab.GENERAL) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Body("Nouvelle version ${n.release.tag.removePrefix("v")}", Modifier.weight(1f), weight = FontWeight.Medium, lines = 1); Mono("Voir", color = Nova.Signal, size = 14.sp)
+                Body("Nouvelle version ${n.release.tag.removePrefix("v")}", Modifier.weight(1f), weight = FontWeight.Medium, lines = 1); Strong("Voir", color = Nova.Signal, size = 14.sp)
             }
         }
         if (zone && speed > 6) { Spacer(Modifier.height(8.dp)); RadarStrip(0.0) }
@@ -212,6 +213,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
             Column { if (vm.fuelNote.isNotBlank()) Body(vm.fuelNote, color = Nova.Warn, size = 12.sp); if (prefs.showFuel && prefs.charge && vm.chargeNote.isNotBlank()) Body(vm.chargeNote, color = Nova.Warn, size = 12.sp); if (prefs.showRails && vm.railNote.isNotBlank()) Body(vm.railNote, color = Nova.Warn, size = 12.sp); Body("© OpenStreetMap · OpenFreeMap" + if (prefs.satellite) " · IGN" else "", if (prefs.satellite) Modifier.clip(RoundedCornerShape(6.dp)).background(Nova.Void.copy(alpha = .7f)).padding(horizontal = 6.dp, vertical = 2.dp) else Modifier, color = if (prefs.satellite) Nova.Ink else Nova.Muted, size = 10.sp) }
             Spacer(Modifier.weight(1f))
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ShareButton { vm.sharing = true }
                 Action("Calques") { vm.layers = true }
                 if (!following) Action("Recentrer", onClick = onRecenter)
                 if (speed > 1.4) SpeedBadge(speed, limit)
@@ -247,7 +249,7 @@ private fun Gear() = androidx.compose.foundation.Canvas(Modifier.size(24.dp)) {
 /** Ce que montre la carte : le fond, puis ce qu'on pose dessus. */
 @Composable
 private fun LayersCard(vm: NovaViewModel, prefs: fr.ynosnava.nova.data.Prefs, modifier: Modifier) = Column(modifier.navigationBarsPadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
-    Row(verticalAlignment = Alignment.CenterVertically) { Mono("Calques", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.layers = false } }
+    Row(verticalAlignment = Alignment.CenterVertically) { Strong("Calques", Modifier.weight(1f), size = 17.sp); Action("Fermer", color = Nova.Muted) { vm.layers = false } }
     Spacer(Modifier.height(12.dp))
     Body("Fond", color = Nova.Muted, size = 13.sp)
     Spacer(Modifier.height(6.dp))
@@ -278,11 +280,11 @@ fun SpeedBadge(speed: Double, limit: Int) {
     val over = limit > 0 && kmh > limit + 2
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.semantics { contentDescription = "Vitesse $kmh kilomètres heure" + if (limit > 0) ", limite $limit" else "" }) {
         if (limit > 0) Box(Modifier.size(62.dp).background(Nova.Panel, CircleShape).border(3.5.dp, Nova.Offline, CircleShape), contentAlignment = Alignment.Center) {
-            Mono("$limit", size = if (limit > 99) 19.sp else 23.sp)
+            Strong("$limit", size = if (limit > 99) 19.sp else 23.sp)
         }
         if (limit > 0) Spacer(Modifier.height(6.dp))
         Column(Modifier.widthIn(min = 72.dp).clip(RoundedCornerShape(14.dp)).background(if (over) Nova.Over else Nova.Panel).border(1.dp, if (over) Nova.Offline else Nova.LineStrong, RoundedCornerShape(14.dp)).padding(horizontal = 10.dp, vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Mono("$kmh", color = if (over) Nova.Offline else Nova.Ink, size = 28.sp)
+            Strong("$kmh", color = if (over) Nova.Offline else Nova.Ink, size = 28.sp)
             Body("km/h", color = if (over) Nova.Ink else Nova.Muted, size = 11.sp)
         }
     }
@@ -302,7 +304,7 @@ private fun StationCard(s: Station, prefs: fr.ynosnava.nova.data.Prefs, modifier
                 if (p.fees.isNotEmpty()) Body(p.fees, color = Nova.Muted, size = 12.sp)
             }
             Spacer(Modifier.width(10.dp))
-            p.price?.let { Mono(it, color = Color(fr.ynosnava.nova.map.tint(prefs.chargeRange.level(p.high!!), Nova.skin))) } ?: Body("Prix non publié", color = Nova.Muted, size = 13.sp)
+            p.price?.let { Strong(it, color = Color(fr.ynosnava.nova.map.tint(prefs.chargeRange.level(p.high!!), Nova.skin))) } ?: Body("Prix non publié", color = Nova.Muted, size = 13.sp)
         }
         if (c.notes.isNotEmpty()) Body(c.notes, Modifier.padding(top = 6.dp), size = 13.sp)
         val day = runCatching { java.time.LocalDate.parse(c.day) }.getOrNull()
@@ -321,7 +323,7 @@ private fun StationCard(s: Station, prefs: fr.ynosnava.nova.data.Prefs, modifier
                     Body(when { days <= 0 -> "Prix du jour"; days == 1L -> "Prix d'hier"; else -> "Prix d'il y a $days jours" }, color = if (days > 31) Nova.Warn else Nova.Muted, size = 12.sp)
                 }
             }
-            if (p != null) Mono("$p €", color = Color(fr.ynosnava.nova.map.tint(prefs.range(f).level(s.prices.getValue(f)), Nova.skin))) else Body("En rupture", color = Nova.Offline, size = 14.sp)
+            if (p != null) Strong("$p €", color = Color(fr.ynosnava.nova.map.tint(prefs.range(f).level(s.prices.getValue(f)), Nova.skin))) else Body("En rupture", color = Nova.Offline, size = 14.sp)
         }
     }
     Spacer(Modifier.height(12.dp))

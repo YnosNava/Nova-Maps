@@ -42,9 +42,9 @@ fun ResultsScreen(vm: NovaViewModel, onSearchHere: () -> Unit) {
                         val on = i == vm.pointed
                         Column(Modifier.fillMaxWidth().background(if (on) Nova.Offline.copy(alpha = .10f) else Color.Transparent).clickable { vm.pointed = i }.padding(horizontal = 14.dp, vertical = 11.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(28.dp).background(if (on) Nova.Offline else Nova.Fill, CircleShape), contentAlignment = Alignment.Center) { Mono("${i + 1}", color = Nova.OnFill, size = 13.sp) }
+                                Box(Modifier.size(28.dp).background(if (on) Nova.Offline else Nova.Fill, CircleShape), contentAlignment = Alignment.Center) { Strong("${i + 1}", color = Nova.OnFill, size = 13.sp) }
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Body(p.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (p.detail.isNotBlank()) Body(p.detail, color = Nova.Muted, size = 13.sp, lines = if (on) 3 else 1) }
-                                if (here != null) Mono(formatDistance(distance(here, p.at)), color = Nova.Muted, size = 12.sp, bold = false)
+                                if (here != null) Strong(formatDistance(distance(here, p.at)), color = Nova.Muted, size = 12.sp, bold = false)
                             }
                             if (on) { Spacer(Modifier.height(10.dp)); Action(if (vm.target == Target.TO) "Y aller" else if (vm.target == Target.STOP) "Ajouter cette étape" else "Choisir", Modifier.fillMaxWidth(), filled = true) { vm.choose(p) } }
                         }

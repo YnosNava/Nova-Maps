@@ -346,4 +346,48 @@ class CoreTest {
     @Test fun `le style de carte est un JSON complet`() {
         for (look in Look.entries) for (night in listOf(true, false)) { val s = parse(MapStyle.json(Skin.of(look, night))); assertEquals("8", s.str("version")); assertTrue(s.arr("layers").size > 20) }
     }
+
+    private fun straight(from: LatLon, km: Int, seconds: Double, limit: Int, ref: String = ""): Route {
+        val path = Path((0..km * 10).map { offset(from, it * 100.0, 90.0) })
+        val s = Step(Turn.DEPART, null, "", "", ref, null, 0.0, path.length, seconds)
+        return Route(TravelMode.CAR, path, listOf(s, s.copy(turn = Turn.ARRIVE, along = path.length, length = 0.0, duration = 0.0)), seconds, IntArray(path.points.size - 1) { limit }, emptyList(), emptyList(), false, false, false)
+    }
+    private val paris = java.time.ZoneId.of("Europe/Paris")
+    private fun at(s: String) = java.time.LocalDateTime.parse(s).atZone(paris).toInstant()
+
+    @Test fun trafficFollowsTheClock() {
+        val street = straight(LatLon(48.857, 2.30), 6, 1200.0, 30)
+        fun min(r: Route, t: String) = Traffic.at(r, at(t), paris).duration / 60
+        // Mardi 1er décembre 2026 : la nuit, le soir ; le jour de l'an compte comme un dimanche.
+        println("rue " + listOf("2026-12-01T03:00", "2026-12-01T09:00", "2026-12-01T18:00", "2026-12-06T09:00").map { "%.3f".format(java.util.Locale.US, min(street, it)) })
+        assertTrue(min(street, "2026-12-01T03:00") < 17); assertTrue(min(street, "2026-12-01T18:00") > 24)
+        assertEquals(min(street, "2026-12-06T09:00"), min(street, "2027-01-01T09:00"), 1e-9)
+        val fast = straight(LatLon(48.82, 2.30), 6, 480.0, 70, "A 6")
+        assertTrue(min(fast, "2026-12-01T18:00") > 14)
+        // En pleine campagne, l'heure ne change presque rien.
+        val country = straight(LatLon(46.4, 2.6), 30, 1080.0, 130, "A 71")
+        assertEquals(min(country, "2026-12-01T03:00"), min(country, "2026-12-01T18:00"), 1.3)
+        val r = Traffic.at(street, at("2026-12-01T18:00"), paris)
+        assertTrue(r.jam > 300 && r.margin > 120); assertEquals(r.duration, r.steps.sumOf { it.duration }, 1e-6)
+        // Recompter ne s'accumule pas.
+        assertEquals(min(street, "2026-12-01T03:00"), min(r, "2026-12-01T03:00"), 1e-9)
+        val wanted = at("2026-12-01T09:00")
+        val u = Traffic.Plan(street).until(wanted, paris)
+        assertEquals(wanted.toEpochMilli() / 1000.0, u.start / 1000.0 + u.duration, 5.0)
+        assertTrue(Traffic.isHoliday(java.time.LocalDate.of(2027, 3, 29))); assertTrue(Traffic.isHoliday(java.time.LocalDate.of(2026, 5, 14))); assertTrue(!Traffic.isHoliday(java.time.LocalDate.of(2026, 12, 28)))
+        assertEquals("± 4 min", Traffic.formatMargin(240.0)); assertEquals("± 15 min", Traffic.formatMargin(800.0))
+    }
+
+    @Test fun sharingIsSealed() {
+        val key = Sharing.newKey(); val s = Sharing.seal(key, Sharing.POS, "où ?")
+        assertEquals("où ?", Sharing.open(key, Sharing.POS, s))
+        assertTrue(runCatching { Sharing.open(key, Sharing.BACK, s) }.isFailure); assertTrue(runCatching { Sharing.open(Sharing.newKey(), Sharing.POS, s) }.isFailure)
+        // Le même message que relit le site, dans ses essais.
+        println("scelle " + Sharing.seal("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", Sharing.POS, "{\"a\":48.85}", ByteArray(12) { it.toByte() }))
+        val r = straight(LatLon(48.85, 2.3), 5, 600.0, 50)
+        val back = parse(Sharing.back(Share("i", "t", key, 0, 15), r, Place("Chez moi", "", LatLon(48.85, 2.37)), emptyList(), null, false, "#fff"))
+        val line = decodePolyline(back.str("r")!!, 5)
+        assertEquals(2, line.size); assertEquals(5000.0, Path(line).length, 5.0); assertEquals(600.0, back.arr("e").last().let { (it as kotlinx.serialization.json.JsonArray)[1].toString().toDouble() }, 0.0)
+        assertEquals("https://x/suivi/#i.$key", Share("i", "t", key, 0, 15).link("https://x"))
+    }
 }

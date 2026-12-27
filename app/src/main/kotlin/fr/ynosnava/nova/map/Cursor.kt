@@ -18,7 +18,14 @@ data class Cursor(val color: Int? = null, val image: Long = 0, val turns: Boolea
 
     companion object {
         private const val SIDE = 512
-        private fun file(c: Context) = File(c.filesDir, "fleche.png")
+        private const val ARROW = "fleche.png"
+        private fun file(c: Context) = file(c, ARROW)
+
+        /** L'image d'un partage de position, à part de la flèche. */
+        const val SHARE = "partage.png"
+        private fun file(c: Context, name: String) = File(c.filesDir, name)
+        fun has(c: Context, name: String) = file(c, name).exists()
+        fun picture(c: Context, name: String, size: Int): Bitmap? = BitmapFactory.decodeFile(file(c, name).path)?.let { fit(it, minOf(size, maxOf(it.width, it.height))) }
 
         private fun load(c: Context, size: Int): Bitmap? = BitmapFactory.decodeFile(file(c).path)?.let { fit(it, size) }
 
@@ -40,7 +47,7 @@ data class Cursor(val color: Int? = null, val image: Long = 0, val turns: Boolea
         }
 
         /** Copie l'image dans l'appli, réduite. Hors du fil d'affichage. Rend sa version. */
-        fun import(c: Context, uri: Uri): Long {
+        fun import(c: Context, uri: Uri, name: String = ARROW): Long {
             val big = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, info, _ ->
                 val k = minOf(1f, SIDE * 2f / maxOf(info.size.width, info.size.height))
                 d.setTargetSize(maxOf(1, (info.size.width * k).toInt()), maxOf(1, (info.size.height * k).toInt()))
@@ -48,7 +55,7 @@ data class Cursor(val color: Int? = null, val image: Long = 0, val turns: Boolea
             }
             val cut = trim(big.copy(Bitmap.Config.ARGB_8888, false))
             val small = if (maxOf(cut.width, cut.height) > SIDE) fit(cut, SIDE) else cut
-            val f = file(c); val t = File(f.path + ".tmp")
+            val f = file(c, name); val t = File(f.path + ".tmp")
             t.outputStream().use { small.compress(Bitmap.CompressFormat.PNG, 100, it) }
             check(t.renameTo(f)) { "Écriture impossible." }
             return System.currentTimeMillis()

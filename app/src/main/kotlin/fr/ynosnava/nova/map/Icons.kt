@@ -39,7 +39,7 @@ object Icons {
     /** Le bleu des gyrophares : les zones radar. */
     const val POLICE = 0xFF1746C8.toInt()
 
-    /** La police à chasse fixe de l'appli, posée au démarrage. */
+    /** La police de l'appli, posée au démarrage. */
     var face: Typeface = Typeface.DEFAULT_BOLD
 
     private fun draw(w: Int, h: Int, block: Canvas.() -> Unit): Bitmap = createBitmap(w, h).also { Canvas(it).block() }

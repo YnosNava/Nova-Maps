@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Les essais parlent à un serveur de partage factice, sur le téléphone même. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

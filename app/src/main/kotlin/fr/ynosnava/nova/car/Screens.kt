@@ -230,7 +230,7 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
         val t = RoutePreviewNavigationTemplate.Builder().setTitle(to.name).setHeaderAction(Action.BACK)
             .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setTitle(if (noToll) "Avec péage" else "Sans péage").setOnClickListener { noToll = !noToll; load(); invalidate() }.build()).build())
         val list = routes ?: return t.setLoading(true).build()
-        return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r)).build()) } }
+        return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r, " · " + Traffic.formatMargin(r.margin))).build()) } }
             .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
             .setNavigateAction(Action.Builder().setTitle("Démarrer").setOnClickListener { list.getOrNull(selected)?.let { NavSession.start(it, to); screenManager.popToRoot() } }.build()).build()
     }

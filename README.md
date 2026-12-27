@@ -96,4 +96,4 @@ Ces services voient les positions nécessaires à leurs réponses. Valhalla, Pho
 
 ## Licence
 
-[AGPL-3.0](LICENSE). Polices Inter et JetBrains Mono sous licence OFL.
+[AGPL-3.0](LICENSE). Police Inter sous licence OFL.
