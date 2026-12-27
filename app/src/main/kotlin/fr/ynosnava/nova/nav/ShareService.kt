@@ -85,13 +85,16 @@ class ShareService : Service() {
     private suspend fun run(share: Share, route: Route?) {
         val close = share.every < SLEEP
         if (NavSession.state.value != null && NavSession.state.value?.guidance == null) withTimeoutOrNull(3000) { NavSession.state.first { it == null || it.guidance != null } }
+        // Au premier envoi, quelqu'un attend : mieux vaut un point un peu vieux que rien.
+        var patience = 6000L
         while (true) {
             val begin = System.currentTimeMillis()
             if (begin >= share.end) { ShareSession.over(); return }
             hold(if (close) share.every * 1000L + 60_000 else 90_000)
             LocationSource.start("share")
             // Un point récent ; à défaut, le dernier connu, dont l'âge part avec lui.
-            withTimeoutOrNull(if (close) 5000 else 45_000) { LocationSource.fix.first { it != null && begin - it.timeMs < 5000 } }
+            withTimeoutOrNull(patience) { LocationSource.fix.first { it != null && begin - it.timeMs < 5000 } }
+            patience = if (close) 5000 else 45_000
             for (pause in if (close) listOf(0L) else listOf(0L, 8000, 20_000)) { delay(pause); if (send(share, route)) break }
             if (ShareSession.state.value == null) return
             val rest = (minOf(begin + share.every * 1000L, share.end) - System.currentTimeMillis()).coerceAtLeast(1000)

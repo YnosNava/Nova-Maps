@@ -122,6 +122,6 @@ class ShareTest {
                 ui { ShareSession.stop() }; until("arrêt") { server.count("stop") == 1 && !ShareService.running && ShareSession.state.value == null }
                 shot("68-fin")
             }
-        } finally { Repository.site = site; server.close() }
+        } finally { ui { NavSession.stop(); ShareSession.stop() }; Repository.site = site; server.close() }
     }
 }
