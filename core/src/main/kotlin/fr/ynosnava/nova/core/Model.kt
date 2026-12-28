@@ -7,7 +7,8 @@ enum class TravelMode(val label: String, val costing: String) {
     TRANSIT("Transports", ""),
 }
 
-data class Place(val name: String, val detail: String, val at: LatLon)
+/** [note] : de quoi choisir parmi des résultats (cuisine, horaires). Elle ne se garde pas. */
+data class Place(val name: String, val detail: String, val at: LatLon, val note: String = "")
 
 data class RouteOptions(
     val avoidTolls: Boolean = false,

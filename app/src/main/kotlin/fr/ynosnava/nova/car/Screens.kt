@@ -150,7 +150,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
 private fun row(p: Place, onClick: () -> Unit): Row = Row.Builder().setTitle(p.name).apply {
     val here = LocationSource.fix.value?.at
     val away = here?.let { formatDistance(distance(it, p.at)) }
-    listOfNotNull(away, p.detail.ifBlank { null }).joinToString(" · ").takeIf { it.isNotBlank() }?.let { addText(it) }
+    listOfNotNull(away, p.note.substringAfterLast(" · ").ifBlank { null }, p.detail.ifBlank { null }).joinToString(" · ").takeIf { it.isNotBlank() }?.let { addText(it) }
 }.setOnClickListener(onClick).build()
 
 class FindScreen(context: CarContext, private val renderer: CarRenderer, private val initial: String = "") : Screen(context) {
@@ -166,7 +166,8 @@ class FindScreen(context: CarContext, private val renderer: CarRenderer, private
         job = lifecycleScope.launch {
             delay(wait)
             busy = true; invalidate()
-            Repository.attempt { Repository.search(text.trim(), LocationSource.fix.value?.at) }.onSuccess { results = it.take(6) }
+            val at = LocationSource.fix.value?.at; val genre = Genre.of(text, whole = true)
+            Repository.attempt { if (genre != null && at != null) Repository.nearby(genre, at) else Repository.search(text.trim(), at) }.onSuccess { results = it.take(6) }
                 .onFailure { results = emptyList(); CarToast.makeText(carContext, Repository.explain(it), CarToast.LENGTH_LONG).show() }
             busy = false; invalidate()
         }
@@ -176,7 +177,7 @@ class FindScreen(context: CarContext, private val renderer: CarRenderer, private
         override fun onSearchTextChanged(searchText: String) = find(searchText, 500)
         override fun onSearchSubmitted(searchText: String) = find(searchText, 0)
     }).setHeaderAction(Action.BACK).setSearchHint("Adresse, lieu, gare…").setInitialSearchText(initial).setShowKeyboardByDefault(initial.isBlank()).apply {
-        if (busy) setLoading(true) else setItemList(ItemList.Builder().setNoItemsMessage("Aucun lieu trouvé").apply { results.forEach { p -> addItem(row(p) { screenManager.push(PreviewScreen(carContext, renderer, p)) }) } }.build())
+        if (busy) setLoading(true) else setItemList(ItemList.Builder().setNoItemsMessage("Aucun lieu trouvé").apply { results.forEach { p -> addItem(row(p) { screenManager.push(PreviewScreen(carContext, renderer, p.copy(note = ""))) }) } }.build())
     }.build()
 }
 

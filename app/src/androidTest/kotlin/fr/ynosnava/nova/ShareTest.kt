@@ -94,6 +94,16 @@ class ShareTest {
                 ui { vm.draft = fr.ynosnava.nova.ui.Draft(fr.ynosnava.nova.data.Settings.now.places[0], 0); vm.movePlace(vm.draft!!); vm.choose(Place("Rue Haute", "Arcueil", LatLon(48.81, 2.33))); assertEquals("Maison", vm.draft!!.place.name); vm.savePlace(vm.draft!!, "Chez moi"); vm.removePlace(2)
                     assertEquals(listOf("Chez moi" to "Rue Haute, Arcueil", "Levant M. Perey" to "Rue de Paris, 77127 Lieusaint"), fr.ynosnava.nova.data.Settings.now.places.map { it.name to it.detail }); vm.home() }
                 Thread.sleep(1500); shot("71-accueil-lieux")
+                // Les lieux par genre : rien sur la carte avant la recherche, plus rien après.
+                val map = fr.ynosnava.nova.map.NovaMapDebug.last!!
+                ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO) }; Thread.sleep(1500); shot("72-genres")
+                ui { vm.type("piscine") }; Thread.sleep(3000); shot("73-piscine")
+                ui { vm.explore(Genre.POOL) }; until("piscines") { !vm.found.value.isNullOrEmpty() }
+                ui { val l = vm.found.value!!; assertTrue("${l.map { it.name }}", l.count { it.name.contains("piscine", true) } >= 2) }; Thread.sleep(3500); shot("74-piscines")
+                ui { vm.closeResults(); assertTrue(vm.screen == fr.ynosnava.nova.ui.Screen.MAP) }
+                ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.explore(Genre.RESTAURANT) }; until("restaurants") { !vm.found.value.isNullOrEmpty() }; ui { vm.pointed = 1 }; Thread.sleep(3500); shot("75-restaurants")
+                ui { val c = map.map!!.cameraPosition.target!!; vm.searchHere(offset(LatLon(c.latitude, c.longitude), 900.0, 225.0) to offset(LatLon(c.latitude, c.longitude), 900.0, 45.0)) }; until("restaurants ici") { !vm.found.busy && !vm.found.value.isNullOrEmpty() }
+                ui { vm.choose(vm.found.value!!.first()); assertEquals("", vm.to!!.note); vm.home() }; Thread.sleep(1500); shot("76-carte-calme")
                 // L'heure de départ : demain 18 h coûte plus que demain 4 h.
                 ui { vm.sharing = false; vm.pickMode(TravelMode.CAR); vm.go(Place("Porte de Bagnolet", "Paris", LatLon(48.8640, 2.4090))) }
                 until("itinéraires") { !vm.routes.value.isNullOrEmpty() }
@@ -110,6 +120,11 @@ class ShareTest {
                 assertTrue(System.currentTimeMillis() - r.start < 20_000)
                 fun fix(d: Double) = ui { LocationSource.push(Fix(r.path.pointAt(d), 14.0, r.path.bearingAt(d), 4.0, System.currentTimeMillis())) }
                 fix(300.0); fix(314.0)
+
+                // En trajet, les lieux se cherchent le long de la route.
+                ui { vm.searchFor(fr.ynosnava.nova.ui.Target.STOP); vm.explore(Genre.BAKERY) }; until("boulangeries sur la route") { !vm.found.value.isNullOrEmpty() }
+                ui { assertTrue(vm.alongRoute); vm.found.value!!.let { l -> assertTrue("${l.map { r.path.project(it.at)!!.offset }}", l.all { r.path.project(it.at)!!.offset < 900 }) } }; Thread.sleep(3500); shot("77-sur-la-route")
+                ui { vm.closeResults() }; Thread.sleep(1500)
 
                 val art = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).also { it.eraseColor(0xFFE5484D.toInt()) }
                 val png = File(act.cacheDir, "p.png").also { f -> f.outputStream().use { art.compress(Bitmap.CompressFormat.PNG, 100, it) } }

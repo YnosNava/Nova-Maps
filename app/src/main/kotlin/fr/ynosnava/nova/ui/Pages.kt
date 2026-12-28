@@ -86,8 +86,14 @@ fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Targ
     val here = LocationSource.fix.value?.at
     if (vm.query.trim().length < 2) {
         val saved = if (vm.target == Target.PLACE) prefs.recents else prefs.places + prefs.recents.filter { it !in prefs.places }
+        // Deux rangées qui glissent : les genres sont là, sans chasser vos lieux.
+        Column(Modifier.horizontalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (row in Genre.entries.withIndex().groupBy { it.index % 2 }.values) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((_, g) in row) Chip(g.label, false) { vm.explore(g) } }
+        }
+        Spacer(Modifier.height(6.dp))
         LazyColumn { items(saved) { PlaceRow(it, here) { vm.choose(it) } } }
     } else {
+        Genre.of(vm.query)?.let { g -> Action(g.label + if (vm.target == Target.STOP) " sur la route" else " autour de vous", Modifier.fillMaxWidth(), filled = true) { vm.explore(g) }; Spacer(Modifier.height(6.dp)) }
         if (!vm.results.value.isNullOrEmpty()) { Action("Voir sur la carte", Modifier.fillMaxWidth()) { vm.showOnMap() }; Spacer(Modifier.height(6.dp)) }
         Status(vm.results, "Aucun lieu trouvé.") { list -> LazyColumn { items(list) { PlaceRow(it, here) { vm.choose(it) } } } }
     }

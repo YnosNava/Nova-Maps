@@ -413,4 +413,29 @@ class CoreTest {
         repeat(60) { l.step(0.0, .033) }; assertTrue(kotlin.math.abs(l.angle) < .3)
         repeat(60) { l.step(-90 * .033, .033) }; assertTrue(l.angle in -16.0..-15.0)
     }
+
+    @Test fun genresAndHours() {
+        assertEquals(Genre.POOL, Genre.of("Piscines")); assertEquals(Genre.POOL, Genre.of("aquati")); assertEquals(Genre.RESTAURANT, Genre.of("restaurant")); assertEquals(Genre.FAST, Genre.of("fast-food")); assertEquals(Genre.BAKERY, Genre.of("Boulangerie")); assertEquals(Genre.MUSEUM, Genre.of("musée"))
+        assertNull(Genre.of("rue de la")); assertNull(Genre.of("res")); assertNull(Genre.of("resta", whole = true)); assertEquals(Genre.CAFE, Genre.of("café", whole = true))
+        fun at(s: String) = java.time.LocalDateTime.parse(s)
+        // Mardi 29 décembre 2026.
+        assertEquals("Ouvert jusqu'à 14:30", Hours.say("Su-Th 12:00-14:30, 18:30-22:30; Fr 12:00-14:30", at("2026-12-29T13:00")))
+        assertEquals("Fermé, ouvre à 18:30", Hours.say("Su-Th 12:00-14:30, 18:30-22:30", at("2026-12-29T15:00")))
+        assertEquals("Fermé", Hours.say("Mo-Fr 08:00-12:00; Sa,Su off", at("2027-01-02T09:00")))
+        assertEquals("Ouvert jusqu'à 02:00", Hours.say("Mo-Su 18:00-02:00", at("2026-12-30T01:10")))
+        assertEquals("Ouvert jusqu'à 14:00", Hours.say("Mo-Fr 12:00-14:00; Mo-Sa 19:00-22:00", at("2026-12-29T13:00")))
+        assertEquals("Fermé", Hours.say("Mo-Su 08:00-20:00; Tu 09:00-12:00", at("2026-12-29T13:00")))
+        assertEquals("Ouvert 24 h/24", Hours.say("24/7", at("2026-12-29T03:00")))
+        assertEquals("Ouvert jusqu'à 12:00", Hours.say("Mo-Fr 08:00-19:00, Sa 09:00-12:00", at("2027-01-02T10:00")))
+        // Jour férié sans précision, ou écriture inconnue : on se tait.
+        assertNull(Hours.say("Mo-Su 09:00-19:00", at("2026-12-25T10:00"))); assertEquals("Fermé", Hours.say("Mo-Su 09:00-19:00; PH off", at("2026-12-25T10:00")))
+        assertNull(Hours.say("Apr-Oct 10:00-18:00", at("2026-12-29T13:00")))
+        val body = """{"elements":[{"type":"way","center":{"lat":48.80,"lon":2.30},"tags":{"leisure":"sports_centre","sport":"swimming","name":"Piscine des Blagis","addr:city":"Sceaux"}},
+            {"type":"way","center":{"lat":48.8005,"lon":2.3003},"tags":{"leisure":"swimming_pool","name":"Grand bassin"}},{"type":"node","lat":48.9,"lon":2.4,"tags":{"leisure":"water_park","name":"Aquaboulevard","opening_hours":"24/7"}}]}"""
+        val p = Nearby.parse(Genre.POOL, body, at("2026-12-29T13:00"))
+        assertEquals(listOf("Piscine des Blagis", "Aquaboulevard"), p.map { it.name }); assertEquals("Parc aquatique · Ouvert 24 h/24", p[1].note); assertEquals("Sceaux", p[0].detail)
+        val r = Nearby.parse(Genre.RESTAURANT, """{"elements":[{"type":"node","lat":48.9,"lon":2.4,"tags":{"amenity":"restaurant","name":"Chez Lin","cuisine":"chinese;sushi","addr:housenumber":"3","addr:street":"rue Haute"}}]}""", at("2026-12-29T13:00")).single()
+        assertEquals("Cuisine : chinoise, sushis", r.note); assertEquals("3 rue Haute", r.detail)
+        assertTrue(java.net.URLDecoder.decode(Nearby.inside(Genre.PHARMACY, LatLon(48.0, 2.0), LatLon(48.1, 2.1)), "UTF-8").contains("nwr[amenity=pharmacy](48.00000,2.00000,48.10000,2.10000);"))
+    }
 }

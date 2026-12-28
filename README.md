@@ -17,6 +17,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - Recalcul automatique si vous quittez l'itinéraire. Voix facultative, coupée par défaut.
 - **Étapes** : ajoutez-les avant ou pendant le trajet, et faites-les glisser pour changer l'ordre.
 - **Autres itinéraires** : à comparer et à prendre en cours de route, sur le téléphone comme dans la voiture.
+- **Lieux par genre** : quatorze genres, autour de vous ou le long de la route, avec cuisine et ouverture quand elles sont connues.
 - Recherche sur la carte : résultats numérotés, et « Rechercher dans cette zone » quand vous la déplacez.
 
 **Voiture**
@@ -78,6 +79,7 @@ Où les obtenir :
 | Carte | [OpenFreeMap](https://openfreemap.org), [OpenMapTiles](https://openmaptiles.org), © [OpenStreetMap](https://www.openstreetmap.org/copyright) |
 | Itinéraires | [Valhalla](https://github.com/valhalla/valhalla), serveur public de FOSSGIS |
 | Recherche | [Photon](https://photon.komoot.io), Base Adresse Nationale |
+| Lieux par genre | [Overpass](https://overpass-api.de), à défaut Photon ; © OpenStreetMap |
 | Transports | [Transitous](https://transitous.org/sources/), Île-de-France Mobilités, SNCF |
 | Carburants | [data.economie.gouv.fr](https://data.economie.gouv.fr) |
 | Bornes électriques | [Base nationale des IRVE](https://www.data.gouv.fr/datasets/685965d0ab901919e14a4a1b/) et [tarifs Qualicharge](https://www.data.gouv.fr/datasets/6818bce2d9af175f6e01a1b2/). Liste refaite par *Actions → Bornes → Run workflow*, sur la branche `bornes` |

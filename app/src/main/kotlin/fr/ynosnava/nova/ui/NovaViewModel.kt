@@ -53,7 +53,7 @@ class NovaViewModel : ViewModel() {
         private set
     private var searching: Job? = null
 
-    fun searchFor(t: Target) { target = t; query = ""; results = Load(); open(Screen.SEARCH) }
+    fun searchFor(t: Target) { target = t; genre = null; query = ""; results = Load(); open(Screen.SEARCH) }
 
     fun type(text: String) {
         query = text
@@ -80,7 +80,8 @@ class NovaViewModel : ViewModel() {
     }
     fun removePlace(index: Int) { Settings.update { it.copy(places = it.places.filterIndexed { i, _ -> i != index }) }; draft = null }
 
-    fun choose(p: Place) {
+    fun choose(found: Place) {
+        val p = found.copy(note = "")
         when (target) {
             Target.PLACE -> {
                 val old = moving; moving = null
@@ -108,7 +109,7 @@ class NovaViewModel : ViewModel() {
         searching?.cancel()
         val text = query.trim()
         val known = results.value.orEmpty()
-        found = Load(busy = true); pointed = null; mapMoved = false; toFit = null
+        genre = null; found = Load(busy = true); pointed = null; mapMoved = false; toFit = null
         open(Screen.RESULTS)
         searching = viewModelScope.launch {
             val here = LocationSource.fix.value?.at
@@ -125,12 +126,37 @@ class NovaViewModel : ViewModel() {
         }
     }
 
+    /** Le genre cherché ; null : une recherche par nom. */
+    var genre by mutableStateOf<Genre?>(null)
+        private set
+    /** Les résultats suivent-ils la route ? */
+    var alongRoute by mutableStateOf(false)
+        private set
+
+    /** Tous les lieux d'un genre : le long du trajet si l'on cherche une étape, sinon autour de vous. */
+    fun explore(g: Genre) {
+        searching?.cancel()
+        genre = g; found = Load(busy = true); pointed = null; mapMoved = false; toFit = null
+        val nav = NavSession.state.value
+        val route = if (target != Target.STOP) null else nav?.route ?: routes.value?.getOrNull(selected)
+        alongRoute = route != null
+        open(Screen.RESULTS)
+        searching = viewModelScope.launch {
+            val here = LocationSource.fix.value?.at
+            if (route == null && here == null) { found = Load(error = "Position inconnue. Placez la carte où vous voulez, puis « Rechercher dans cette zone »."); mapMoved = true; return@launch }
+            Repository.attempt { if (route != null) Repository.alongRoute(g, route.path, nav?.guidance?.along ?: 0.0) else Repository.nearby(g, here!!) }
+                .onSuccess { found = Load(it); toFit = it }.onFailure { found = Load(error = Repository.explain(it)); mapMoved = true }
+        }
+    }
+    fun closeResults() = closeSearch()
+
     fun searchHere(area: Pair<LatLon, LatLon>) {
         searching?.cancel()
-        mapMoved = false; pointed = null; found = Load(found.value, busy = true)
+        mapMoved = false; pointed = null; alongRoute = false; found = Load(found.value, busy = true)
+        val g = genre
         val middle = LatLon((area.first.lat + area.second.lat) / 2, (area.first.lon + area.second.lon) / 2)
         searching = viewModelScope.launch {
-            Repository.attempt { Repository.searchArea(query.trim(), area.first, area.second) }
+            Repository.attempt { if (g != null) Repository.inside(g, area.first, area.second) else Repository.searchArea(query.trim(), area.first, area.second) }
                 .onSuccess { l -> found = Load(l.sortedBy { distance(it.at, middle) }) }.onFailure { found = Load(error = Repository.explain(it)); mapMoved = true }
         }
     }

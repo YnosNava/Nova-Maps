@@ -70,6 +70,58 @@ object Repository {
     /** Tous les résultats d'un cadre de carte. */
     suspend fun searchArea(text: String, south: LatLon, north: LatLon): List<Place> = Geocoder.distinct(Geocoder.parsePhoton(call(Geocoder.areaUrl(text, south, north))))
 
+    // --- Lieux par genre ---
+
+    /** Autour d'un point, de plus en plus loin, jusqu'à en trouver assez. */
+    suspend fun nearby(g: Genre, at: LatLon): List<Place> {
+        var list = emptyList<Place>()
+        for (r in Nearby.reaches(g)) {
+            list = inside(g, offset(offset(at, r, 180.0), r, 270.0), offset(offset(at, r, 0.0), r, 90.0))
+            if (list.size >= 12) break
+        }
+        return list
+    }
+
+    /** Dans un cadre de carte, les plus proches du milieu. */
+    suspend fun inside(g: Genre, south: LatLon, north: LatLon): List<Place> {
+        val middle = LatLon((south.lat + north.lat) / 2, (south.lon + north.lon) / 2)
+        // Un cadre immense ne rendrait qu'un tirage au hasard.
+        var half = minOf(.45, (north.lat - south.lat) / 2) to minOf(.65, (north.lon - south.lon) / 2)
+        val found = attempt {
+            var l = emptyList<Place>()
+            for (k in 0..3) {
+                val body = call(Nearby.inside(g, LatLon(middle.lat - half.first, middle.lon - half.second), LatLon(middle.lat + half.first, middle.lon + half.second)))
+                l = withContext(Dispatchers.Default) { Nearby.parse(g, body, java.time.LocalDateTime.now()) }
+                if (l.size < Nearby.LIMIT * .7) break
+                half = half.first / 2.5 to half.second / 2.5
+            }
+            l
+        }.recoverCatching { e ->
+            // Le serveur des genres est tenu par des bénévoles et parfois saturé : Photon prend le relais, sans horaires.
+            val km = (distance(middle, LatLon(middle.lat + half.first, middle.lon)) / 1000).toInt().coerceIn(1, 40)
+            attempt { Nearby.keep(g, Geocoder.distinct(Geocoder.parsePhoton(call(Nearby.backup(g, middle, km))))) }.getOrElse { throw e }
+        }.getOrThrow()
+        return found.sortedBy { distance(it.at, middle) }.take(Nearby.MOST)
+    }
+
+    /** Le long de la route à venir, dans l'ordre où l'on y passe. */
+    suspend fun alongRoute(g: Genre, path: Path, from: Double): List<Place> {
+        var list = emptyList<Place>()
+        for (km in listOf(25, 90)) {
+            val line = path.slice(from, minOf(path.length, from + km * 1000.0))
+            if (line.size < 2) break
+            val found = attempt { val body = call(Nearby.along(g, line, 700)); withContext(Dispatchers.Default) { Nearby.parse(g, body, java.time.LocalDateTime.now()) } }.recoverCatching { e ->
+                // En secours, quelques cercles posés sur la route, dont on garde ce qui la borde.
+                val near = listOf(2000.0, 9000.0, 18_000.0).filter { from + it < path.length + 2000 }.map { attempt { Geocoder.parsePhoton(call(Nearby.backup(g, path.pointAt(from + it), 5))) } }
+                if (near.all { it.isFailure }) throw e
+                Nearby.keep(g, Geocoder.distinct(near.flatMap { it.getOrDefault(emptyList()) })).filter { (path.project(it.at)?.offset ?: 9e9) < 800 }
+            }.getOrThrow()
+            list = withContext(Dispatchers.Default) { found.map { (path.project(it.at, from)?.along ?: Double.MAX_VALUE) to it }.sortedBy { it.first }.map { it.second } }
+            if (list.size >= 8 || from + km * 1000.0 >= path.length) break
+        }
+        return list.take(Nearby.MOST)
+    }
+
     suspend fun reverse(at: LatLon): Place {
         val p = attempt { Geocoder.parsePhoton(call(Geocoder.reverseUrl(at))).firstOrNull() }.getOrNull()
         return p?.copy(at = at) ?: Place("Point sur la carte", "%.5f, %.5f".format(java.util.Locale.US, at.lat, at.lon), at)
