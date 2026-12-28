@@ -133,7 +133,9 @@ class TourTest {
             val h = NavSession.state.value!!.hazards.first { it.start > 3000 }; drive(r, h.start - 500, h.start - 400, 33.0); Thread.sleep(6000); shot("07-zone")
             for (l in Look.entries.dropLast(1)) for (t in listOf(Theme.NIGHT, Theme.DAY)) { ui { Settings.update { it.copy(look = l, theme = t) } }; Thread.sleep(6000); shot("40-trajet-$l-$t") }
             ui { Settings.update { it.copy(look = Look.NOVA, theme = Theme.NIGHT) } }
-            assertTrue(NavSession.state.value!!.guidance!!.hazard != null)
+            assertTrue("rien avant la zone", NavSession.state.value!!.guidance!!.hazard == null)
+            drive(r, h.start + 20, h.start + 120, 25.0); Thread.sleep(1500); shot("07b-dans-la-zone")
+            NavSession.state.value!!.guidance!!.let { g -> assertTrue("${g.hazard}", kotlin.math.abs(g.hazard!! - (h.end - g.along)) < 1) }
             // Un écart : l'itinéraire doit se recalculer seul.
             val side = offset(r.path.pointAt(h.start), 400.0, r.path.bearingAt(h.start) + 90)
             repeat(6) { i -> ui { LocationSource.push(Fix(offset(side, i * 20.0, 90.0), 20.0, 90.0, 4.0, System.currentTimeMillis())) }; Thread.sleep(400) }
