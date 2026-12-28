@@ -67,9 +67,19 @@ object Nova {
     val Button = RoundedCornerShape(8.dp)
 }
 
+/** Les composants d'Android (horloge, calendrier) écrivent eux aussi en Inter. */
+private val TYPE = androidx.compose.material3.Typography().run {
+    fun TextStyle.inter() = copy(fontFamily = Nova.Sans)
+    copy(
+        displayLarge.inter(), displayMedium.inter(), displaySmall.inter(), headlineLarge.inter(), headlineMedium.inter(), headlineSmall.inter(), titleLarge.inter(), titleMedium.inter(),
+        titleSmall.inter(), bodyLarge.inter(), bodyMedium.inter(), bodySmall.inter(), labelLarge.inter(), labelMedium.inter(), labelSmall.inter(),
+    )
+}
+
 @Composable
 fun NovaTheme(content: @Composable () -> Unit) {
     MaterialTheme(
+        typography = TYPE,
         colorScheme = (if (Nova.skin.light) lightColorScheme() else darkColorScheme()).copy(
             primary = Nova.Signal, onPrimary = Nova.Panel, secondary = Nova.Online, background = Nova.Void, onBackground = Nova.Ink,
             surface = Nova.Panel, onSurface = Nova.Ink, surfaceVariant = Nova.Raised, onSurfaceVariant = Nova.Muted, outline = Nova.LineStrong, error = Nova.Offline,

@@ -114,7 +114,7 @@ fun SharePanel(modifier: Modifier, onClose: () -> Unit) {
         }
     }
 
-    Column(modifier.navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
+    Column(modifier.statusBarsPadding().navigationBarsPadding().imePadding().padding(12.dp).fillMaxWidth().panel(Nova.LineStrong).padding(16.dp)) {
         val s = share
         Row(verticalAlignment = Alignment.CenterVertically) {
             Strong(if (s == null) "Partager ma position" else if (editing) "Options du partage" else "Position partagée", Modifier.weight(1f), size = 17.sp)
