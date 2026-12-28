@@ -109,6 +109,10 @@ class TestHost(private val context: Context, private val surface: Surface, priva
     }
 
     fun template(): Template { val v = ask("getTemplate") { manager.getTemplate(it) }; return (v as? TemplateWrapper)?.template ?: v as Template }
+    /** Un écartement de deux doigts, comme fair-auto l'envoie : un glissement, puis un facteur, plusieurs fois. */
+    fun pinch(x: Float, y: Float, factor: Float, steps: Int) { repeat(steps) { callback!!.onScroll(9f, -6f, quiet); callback!!.onScale(x, y, factor, quiet); Thread.sleep(16) } }
+    fun touch(x: Float, y: Float) { callback!!.onClick(x, y, quiet) }
+    fun areas(visible: Rect, stable: Rect) { callback!!.onStableAreaChanged(stable, quiet); callback!!.onVisibleAreaChanged(visible, quiet) }
     fun scroll(dx: Float, dy: Float) { callback!!.onScroll(dx, dy) }
     fun close() { ask("onAppPause") { app.onAppPause(it) }; ask("onAppStop") { app.onAppStop(it) }; context.unbindService(connection) }
 

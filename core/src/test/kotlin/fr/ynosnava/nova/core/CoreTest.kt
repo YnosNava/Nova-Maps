@@ -170,7 +170,8 @@ class CoreTest {
 
     @Test fun `la zone s'annonce, se traverse et s'oublie`() {
         val g = Navigator(route, listOf(Hazard(600.0, 1500.0)))
-        assertEquals(100.0, g.update(fix(500.0)).hazard!!, 5.0); assertEquals(0.0, g.update(fix(700.0)).hazard!!, 0.0); assertNull(g.update(fix(1600.0)).hazard)
+        assertNull("rien avant la zone", g.update(fix(500.0)).hazard)
+        val z = g.hazards.first(); val a = g.update(fix(700.0)).hazard!!; assertEquals(z.end - 700, a, 5.0); assertEquals(100.0, a - g.update(fix(800.0)).hazard!!, 5.0); assertNull(g.update(fix(1600.0)).hazard)
     }
 
     @Test fun `sans itineraire, seule ma route compte`() {
@@ -389,5 +390,27 @@ class CoreTest {
         val line = decodePolyline(back.str("r")!!, 5)
         assertEquals(2, line.size); assertEquals(5000.0, Path(line).length, 5.0); assertEquals(600.0, back.arr("e").last().let { (it as kotlinx.serialization.json.JsonArray)[1].toString().toDouble() }, 0.0)
         assertEquals("https://x/suivi/#i.$key", Share("i", "t", key, 0, 15).link("https://x"))
+    }
+
+    @Test fun roomBesideThePlayer() {
+        val r = CarRoom(800, 480, 1f)
+        r.set(Box(0, 0, 800, 410), Box(0, 0, 800, 410)); assertEquals(400, r.centerX)
+        // Le guidage seul : une carte à gauche, les boutons à droite.
+        r.set(Box(345, 0, 730, 410), Box(0, 0, 730, 410)); assertEquals(537, r.centerX); assertEquals(730, r.gauges); assertTrue(!r.narrow)
+        // La musique à droite : l'hôte renonce et annonce tout l'écran.
+        r.set(Box(0, 0, 800, 410), Box(0, 0, 440, 410))
+        assertEquals(Box(345, 0, 440, 410), r.area); assertTrue(r.narrow); assertEquals(510, r.gauges); assertEquals((345 + 426) / 2, r.centerX)
+        // La musique à gauche : la carte passe à droite.
+        r.set(Box(0, 0, 800, 410), Box(360, 0, 800, 410)); assertEquals(Box(360, 0, 455, 410), r.area); assertTrue(r.centerX in 290..371)
+        // Sans carte de guidage, la place annoncée est juste.
+        r.set(Box(0, 0, 440, 410), Box(0, 0, 440, 410)); assertEquals(220, r.centerX); assertTrue(!r.narrow)
+        r.set(Box(345, 0, 730, 410), Box(0, 0, 730, 410)); assertEquals(537, r.centerX)
+    }
+
+    @Test fun leansIntoTurnsThenStandsUp() {
+        val l = Lean(); repeat(30) { l.step(0.0, .033) }; assertEquals(0.0, l.angle, 1e-9)
+        repeat(45) { l.step(30 * .033, .033) }; assertEquals(14.6, l.angle, 1.0)
+        repeat(60) { l.step(0.0, .033) }; assertTrue(kotlin.math.abs(l.angle) < .3)
+        repeat(60) { l.step(-90 * .033, .033) }; assertTrue(l.angle in -16.0..-15.0)
     }
 }

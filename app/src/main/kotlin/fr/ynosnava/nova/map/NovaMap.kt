@@ -104,7 +104,11 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
             m.uiSettings.isCompassEnabled = false
             m.setMaxPitchPreference(60.0)
             m.addOnCameraMoveStartedListener { reason -> if (reason == MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) { follow(false); onGesture() } }
-            m.addOnCameraMoveListener { onBearing?.invoke(m.cameraPosition.bearing) }
+            m.addOnCameraMoveListener {
+                onBearing?.invoke(m.cameraPosition.bearing)
+                // Carte tournée à la main : l'image doit rester dans le sens de la route.
+                if (!following && turning && motion == null && kotlin.math.abs(Compass.turn(drawnFor, m.cameraPosition.bearing)) > .5) shown?.let { (p, b) -> puck(p, b) }
+            }
             m.addOnCameraIdleListener { m.cameraPosition.target?.let { onIdle(LatLon(it.latitude, it.longitude), m.cameraPosition.zoom) } }
             m.addOnMapLongClickListener { onLongPress(LatLon(it.latitude, it.longitude)); true }
             m.addOnMapClickListener { p ->
@@ -169,8 +173,25 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     /** Une image se tient face à vous, sinon la carte inclinée l'écraserait. Elle tourne ou non, au choix. */
     private val upright get() = cursor.image > 0 && !cursor.turns
+    /** Une image qui suit la route : on calcule son angle à l'écran. Laissé à la carte inclinée, il serait faux de plusieurs degrés. */
+    private val turning get() = cursor.image > 0 && cursor.turns
+    private val lean = Lean()
+    /** L'orientation de la carte au dernier dessin de l'image. */
+    private var drawnFor = 0.0
+
+    private fun puck(p: LatLon, bearing: Double) {
+        val cam = map?.cameraPosition?.bearing ?: 0.0
+        drawnFor = cam
+        val angle = if (upright) 0.0 else if (turning) Compass.turn(cam, bearing) + lean.angle else bearing
+        source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", if (navigating) "arrow" else "dot"); addNumberProperty("bearing", angle) })
+        drawnAngle = angle
+    }
+    /** Pour les essais : l'angle de l'image à l'écran. */
+    internal var drawnAngle = 0.0
+        private set
+
     private fun stance() = arrayOf(
-        iconRotationAlignment(if (upright) Property.ICON_ROTATION_ALIGNMENT_VIEWPORT else Property.ICON_ROTATION_ALIGNMENT_MAP),
+        iconRotationAlignment(if (cursor.image > 0) Property.ICON_ROTATION_ALIGNMENT_VIEWPORT else Property.ICON_ROTATION_ALIGNMENT_MAP),
         iconPitchAlignment(if (cursor.image > 0) Property.ICON_PITCH_ALIGNMENT_VIEWPORT else Property.ICON_PITCH_ALIGNMENT_MAP))
 
     private fun decorate(s: Style, k: Skin) {
@@ -372,18 +393,51 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
     /** Le zoom choisi au bouton ; null : il suit la vitesse. */
     var fixedZoom: Double? = null
 
-    /** Un cran de zoom, toujours centré sur la flèche. Rend le niveau à retenir. */
-    fun stepZoom(by: Double): Double {
-        // Carte déplacée à la main : on part de ce que l'on voit, pas de l'ancien niveau.
-        val now = if (following) fixedZoom ?: pose?.zoom else null
-        val z = ((now ?: map?.cameraPosition?.zoom ?: 15.0) + by).coerceIn(6.0, 19.0)
+    /** Un cran de zoom. Centré sur vous si la carte vous suit ; sinon sur ce que vous regardez, sans revenir à vous. Rend le niveau à retenir, s'il y en a un. */
+    fun stepZoom(by: Double): Double? {
+        val p = pose
+        if (!following || p == null) { val (x, y) = middle(); zoomAround(by, x, y, 250); return null }
+        val z = ((fixedZoom ?: p.zoom) + by).coerceIn(6.0, 19.0)
         fixedZoom = z
-        val p = pose ?: return z
-        val next = aim(p.at, p.bearing, z)
-        pose = next
-        if (following) place(next, true) else follow(true)
+        pose = aim(p.at, p.bearing, z).also { place(it, true) }
         return z
     }
+
+    private var held: Double? = null
+
+    /** Deux doigts : le zoom, et rien que lui. La carte ne quitte ni votre position, ni le point entre vos doigts. */
+    fun pinch(factor: Double, x: Float, y: Float): Double? {
+        val m = map ?: return null
+        val by = kotlin.math.ln(factor) / kotlin.math.ln(2.0)
+        val p = pose
+        if (!following || p == null) { zoomAround(by, x, y); return null }
+        val z = (m.cameraPosition.zoom + by).coerceIn(6.0, 19.0)
+        fixedZoom = z; held = z; pose = p.copy(zoom = z)
+        // En mouvement, la prochaine image le prendra.
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(m.cameraPosition).zoom(z).build()))
+        return z
+    }
+
+    private fun zoomAround(by: Double, x: Float, y: Float, ms: Int = 0) {
+        val m = map ?: return
+        val from = m.cameraPosition
+        val z = (from.zoom + by).coerceIn(3.0, 19.0)
+        val under = m.projection.fromScreenLocation(android.graphics.PointF(x, y))
+        m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder(from).zoom(z).build()))
+        // La perspective demande deux passes pour remettre ce point exactement sous les doigts.
+        repeat(2) { val now = m.projection.toScreenLocation(under); m.scrollBy(x - now.x, y - now.y) }
+        if (ms > 0) { val goal = m.cameraPosition; m.moveCamera(CameraUpdateFactory.newCameraPosition(from)); m.animateCamera(CameraUpdateFactory.newCameraPosition(goal), ms) }
+    }
+
+    /** La place libre sur l'écran de la voiture, et où s'y tenir. */
+    private var free: Box? = null
+    private var column = 0
+    fun setRoom(area: Box, centerX: Int) {
+        if (area == free && centerX == column) return
+        free = area; column = centerX
+        if (following) pose?.let { place(it, true) }
+    }
+    private fun middle(): Pair<Float, Float> = free?.let { column.toFloat() to (it.top + it.bottom) / 2f } ?: (view.width / 2f to view.height / 2f)
 
     /** Déplace la flèche (ou le point) et, si on la suit, la caméra avec elle, dans un même mouvement. */
     fun moveTo(at: LatLon, bearing: Double?, speed: Double, navigation: Boolean) {
@@ -411,6 +465,12 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     private fun padding(): DoubleArray {
         val h = view.height.toDouble(); val w = view.width.toDouble()
+        val f = free
+        if (f != null) {
+            // La carte se centre au milieu de ce que laissent les marges : on les choisit pour tomber au bon endroit.
+            val x = column.toDouble(); val y = f.top + f.height * if (navigating && headingUp) .72 else .5
+            return doubleArrayOf(maxOf(0.0, 2 * x - w), maxOf(0.0, 2 * y - h), maxOf(0.0, w - 2 * x), maxOf(0.0, h - 2 * y))
+        }
         return when { !navigating || !headingUp -> doubleArrayOf(0.0, 0.0, 0.0, 0.0); carScreen -> doubleArrayOf(w * 0.28, h * 0.42, 0.0, 0.0); else -> doubleArrayOf(0.0, h * 0.45, 0.0, 0.0) }
     }
 
@@ -418,20 +478,22 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
         halt()
         val m = map ?: return
         if (style == null) return
-        val icon = if (navigating) "arrow" else "dot"
+        held = null
         val pad = padding()
         fun frame(p: LatLon, bearing: Double, cam: Double, zoom: Double, tilt: Double) {
             shown = p to bearing; onFrame?.invoke(p)
-            source("puck")?.setGeoJson(Feature.fromGeometry(p.point()).apply { addStringProperty("icon", icon); addNumberProperty("bearing", if (upright) 0.0 else bearing) })
-            if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(if (headingUp && !navigating) live ?: cam else cam).zoom(zoom).tilt(tilt).padding(pad).build()))
+            if (following) m.moveCamera(CameraUpdateFactory.newCameraPosition(CameraPosition.Builder().target(p.lng()).bearing(if (headingUp && !navigating) live ?: cam else cam).zoom(held ?: zoom).tilt(tilt).padding(pad).build()))
+            // Après la caméra : l'angle de l'image se mesure sur la carte telle qu'elle est.
+            puck(p, bearing)
         }
-        if (!smooth) { frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }
+        if (!smooth) { lean.reset(); frame(to.at, to.bearing, to.cameraBearing, to.zoom, to.tilt); return }
         val (at0, bearing0) = shown ?: (to.at to to.bearing)
         val camera = m.cameraPosition
         val cam0 = camera.bearing; val zoom0 = camera.zoom; val tilt0 = camera.tilt
         fun mid(a: Double, b: Double, t: Double) = (a + Compass.turn(a, b) * t + 360) % 360
         val begin = System.nanoTime()
         var last = 0L
+        var heading = bearing0; var clock = begin; var done = false
         // Notre propre horloge : celle d'Android s'arrête quand on désactive les animations du système.
         motion = object : Choreographer.FrameCallback {
             override fun doFrame(ignored: Long) {
@@ -439,12 +501,16 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
                 val now = System.nanoTime()
                 val t = ((now - begin) / 1e6 / time).coerceIn(0.0, 1.0)
                 // 30 images par seconde suffisent : la batterie dure plus longtemps.
-                if (t >= 1 || now - last >= 30_000_000) {
+                if ((t >= 1 && !done) || now - last >= 30_000_000) {
+                    if (t >= 1) done = true
                     last = now
                     val p = LatLon(at0.lat + (to.at.lat - at0.lat) * t, at0.lon + (to.at.lon - at0.lon) * t)
-                    frame(p, mid(bearing0, to.bearing, t), mid(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
+                    val b = mid(bearing0, to.bearing, t)
+                    if (turning && navigating) { lean.step(Compass.turn(heading, b), ((now - clock) / 1e9).coerceAtMost(.25)); heading = b; clock = now } else lean.reset()
+                    frame(p, b, mid(cam0, to.cameraBearing, t), zoom0 + (to.zoom - zoom0) * t, tilt0 + (to.tilt - tilt0) * t)
                 }
-                if (t < 1) Choreographer.getInstance().postFrameCallback(this) else motion = null
+                // Le virage fini, l'image se redresse avant que tout s'arrête.
+                if (t < 1 || kotlin.math.abs(lean.angle) > .4) Choreographer.getInstance().postFrameCallback(this) else motion = null
             }
         }.also { Choreographer.getInstance().postFrameCallback(it) }
     }
@@ -464,7 +530,6 @@ class NovaMap(private val context: Context, private val carScreen: Boolean) {
 
     fun center(at: LatLon, zoom: Double = 15.0) { follow(false); map?.animateCamera(CameraUpdateFactory.newLatLngZoom(at.lng(), zoom), 500) }
     fun pan(dx: Float, dy: Float) { follow(false); map?.scrollBy(-dx, -dy) }
-    fun zoomBy(factor: Double, x: Float, y: Float) { follow(false); map?.moveCamera(CameraUpdateFactory.zoomBy(kotlin.math.ln(factor) / kotlin.math.ln(2.0), android.graphics.Point(x.toInt(), y.toInt()))) }
 }
 
 /** Les cartes du téléphone et de la voiture, pour les essais. */

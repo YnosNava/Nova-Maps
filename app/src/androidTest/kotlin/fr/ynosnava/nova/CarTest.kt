@@ -58,7 +58,18 @@ class CarTest {
         found.onClickDelegate!!.sendClick(DONE)
         val preview = wait("itinéraires") { (host.template() as? RoutePreviewNavigationTemplate)?.takeIf { it.itemList != null } }
         Thread.sleep(6000); shot("21-voiture-choix")
-        tap(preview.navigateAction!!)
+        // Deux doigts sur la carte : le point entre eux ne bouge pas, et plus rien ne part tout seul.
+        val look = fr.ynosnava.nova.map.NovaMapDebug.car!!
+        fun under(x: Float, y: Float): LatLon { lateinit var p: LatLon; inst.runOnMainSync { p = look.map!!.projection.fromScreenLocation(android.graphics.PointF(x, y)).let { LatLon(it.latitude, it.longitude) } }; return p }
+        fun zoomed(): Double { var z = 0.0; inst.runOnMainSync { z = look.map!!.cameraPosition.zoom }; return z }
+        val spot = under(560f, 180f); val wide = zoomed()
+        host.pinch(560f, 180f, 1.05f, 40); Thread.sleep(800)
+        assertTrue("zoom ${zoomed()} depuis $wide", kotlin.math.abs(zoomed() - wide - 2.815) < .05)
+        assertTrue("le point a bougé de ${distance(spot, under(560f, 180f))} m", distance(spot, under(560f, 180f)) < 150)
+        host.pinch(560f, 180f, 1 / 1.05f, 40); Thread.sleep(800); assertTrue(distance(spot, under(560f, 180f)) < 600 && kotlin.math.abs(zoomed() - wide) < .05); shot("27-voiture-regarde")
+        val calm = wait("choix sans compte à rebours") { host.template() as? androidx.car.app.navigation.model.MapWithContentTemplate }
+        assertTrue((calm.contentTemplate as androidx.car.app.model.ListTemplate).singleList!!.items.size == preview.itemList!!.items.size)
+        tap(calm.actionStrip!!.actions.first { it.title.toString() == "Démarrer" })
         wait("guidage") { host.trip }
         assertTrue(host.navigating)
         wait("zones") { NavSession.state.value?.hazards?.takeIf { it.isNotEmpty() } }
@@ -86,6 +97,18 @@ class CarTest {
         val f = java.io.File(ctx.cacheDir, "auto.png").also { it.outputStream().use { o -> art.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) } }
         val v = fr.ynosnava.nova.map.Cursor.import(ctx, android.net.Uri.fromFile(f))
         fr.ynosnava.nova.data.Settings.update { it.copy(arrowImage = v) }; Thread.sleep(3000); shot("47-voiture-image")
+        // L'image reste dans le sens de la route, quel que soit le cap, et s'incline à peine dans les virages.
+        val angles = ArrayList<Double>(); val shape = r.path
+        for (d in listOf(1500.0, 3000.0, 6000.0)) { drive(d, d + 60, 12.0); inst.runOnMainSync { look.onFrame = { angles += look.drawnAngle } }; drive(d + 72, d + 180, 12.0); inst.runOnMainSync { look.onFrame = null }; Thread.sleep(1500); inst.runOnMainSync { angles += look.drawnAngle }; shot("48-image-${d.toInt()}"); assertTrue("au repos : ${angles.last()}", kotlin.math.abs(angles.last()) < 1.5) }
+        assertTrue("angles ${angles.map { it.toInt() }}", angles.all { kotlin.math.abs(it) < 25 } && angles.size > 30)
+        // Un lecteur de musique couvre la droite : la position se replace dans ce qui reste.
+        host.areas(android.graphics.Rect(330, 0, 730, 410), android.graphics.Rect(0, 0, 730, 410)); Thread.sleep(1500); shot("28-voiture-seule")
+        fun spotX(): Float { var x = 0f; inst.runOnMainSync { x = look.map!!.projection.toScreenLocation(LocationSource.fix.value!!.at.let { org.maplibre.android.geometry.LatLng(it.lat, it.lon) }).x }; return x }
+        assertTrue("seule : ${spotX()}", spotX() in 500f..560f)
+        host.areas(android.graphics.Rect(0, 0, 800, 410), android.graphics.Rect(0, 0, 440, 410)); Thread.sleep(1500); shot("29-voiture-musique")
+        assertTrue("avec la musique : ${spotX()}", spotX() in 350f..415f)
+        host.areas(android.graphics.Rect(0, 0, 800, 410), android.graphics.Rect(0, 0, 800, 410)); Thread.sleep(800)
+        drive(h.start + 40, h.start + 100, 20.0); Thread.sleep(1500); shot("23b-voiture-dans-la-zone")
         fr.ynosnava.nova.data.Settings.update { it.copy(arrowImage = 0) }
         fr.ynosnava.nova.data.Settings.update { it.copy(look = Look.NOVA, theme = fr.ynosnava.nova.data.Theme.NIGHT) }; Thread.sleep(3000)
 
@@ -122,11 +145,15 @@ class CarTest {
         drive(h.start - 400, h.start - 370, 6.0); Thread.sleep(1500); assertTrue("à 20 km/h : ${level()}", kotlin.math.abs(level() - low) < .05 && map.following)
         repeat(4) { tap(buttons()[0]); Thread.sleep(400) }; Thread.sleep(1500)
         assertTrue("${level()}, parti de $low", kotlin.math.abs(level() - low - 2.4) < .05 && map.following); shot("25-voiture-plus")
-        inst.runOnMainSync { val p = map.map!!.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(last().lat, last().lon)); assertTrue("flèche à ${p.x}, ${p.y}", p.x in 350f..650f && p.y in 200f..480f) }
+        inst.runOnMainSync { val p = map.map!!.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(last().lat, last().lon)); assertTrue("flèche à ${p.x}, ${p.y}", p.x in 330f..650f && p.y in 200f..480f) }
         inst.runOnMainSync { fr.ynosnava.nova.data.Settings.update { it.copy(carZoom = null) } }
 
-        // Glisser la carte fait apparaître « Recentrer ».
-        host.scroll(120f, 0f); Thread.sleep(1500)
+        // Deux doigts pendant le trajet : la carte vous suit toujours.
+        val before2 = level(); host.pinch(300f, 100f, .96f, 20); Thread.sleep(900); assertTrue("suivie : ${map.following}, ${level()} depuis $before2", map.following && level() < before2 - .8)
+        inst.runOnMainSync { fr.ynosnava.nova.data.Settings.update { it.copy(carZoom = null) } }
+        // Glisser la carte fait apparaître « Recentrer » ; les boutons + et − n'y ramènent pas.
+        repeat(8) { host.scroll(30f, 0f); Thread.sleep(16) }; Thread.sleep(1500)
+        assertFalse(map.following); val far0 = level(); tap(buttons()[0]); Thread.sleep(900); assertTrue("${level()} depuis $far0", !map.following && kotlin.math.abs(level() - far0 - .6) < .05)
         tap((host.template() as NavigationTemplate).actionStrip!!.actions.first { it.title.toString() == "Recentrer" })
 
         // Chaque manœuvre du trajet doit donner un modèle accepté.

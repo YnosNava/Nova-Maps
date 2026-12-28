@@ -19,7 +19,7 @@ data class Guidance(
     val limit: Int,
     val road: String,
     val nextToll: Double?,
-    /** Distance jusqu'à la zone radar ; 0 = on y est ; null = rien en vue. */
+    /** Dans une zone radar : la distance qui reste jusqu'à sa fin ; null : hors zone. */
     val hazard: Double?,
     val offRoute: Boolean,
     val arrived: Boolean,
@@ -57,7 +57,8 @@ class Navigator(val route: Route, val hazards: List<Hazard> = emptyList()) {
         val nextDistance = (next?.along ?: path.length) - along
         val snapped = strayed == 0
         val limit = if (route.mode == TravelMode.CAR) route.limitAt(along) else 0
-        val hazard = hazards.firstOrNull { along <= it.end }?.let { max(0.0, it.start - along) }?.takeIf { it < 1000 }
+        val zone = hazards.firstOrNull { along <= it.end }
+        val ahead = zone?.let { max(0.0, it.start - along) }?.takeIf { it < 1000 }
         return Guidance(
             position = if (snapped) p.point else fix.at,
             bearing = if (snapped) path.bearingAt(along) else fix.bearing ?: path.bearingAt(along),
@@ -71,10 +72,10 @@ class Navigator(val route: Route, val hazards: List<Hazard> = emptyList()) {
             limit = limit,
             road = listOf(current.ref.substringBefore(";").trim(), current.road).filter { it.isNotBlank() }.distinct().joinToString(" · "),
             nextToll = route.tolls.firstOrNull { it > along }?.let { it - along }?.takeIf { route.mode == TravelMode.CAR },
-            hazard = hazard,
+            hazard = zone?.takeIf { ahead == 0.0 }?.let { it.end - along },
             offRoute = off,
             arrived = arrived,
-            announce = if (snapped) announce(next, nextIndex, nextDistance, limit, hazard, arrived) else null,
+            announce = if (snapped) announce(next, nextIndex, nextDistance, limit, ahead, arrived) else null,
         )
     }
 

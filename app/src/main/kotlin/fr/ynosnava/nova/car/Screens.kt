@@ -197,6 +197,17 @@ private fun detail(r: Route, more: String = ""): CharSequence = SpannableString(
     setSpan(DistanceSpan.create(metres(r.length)), 0, 1, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
 }
 
+/**
+ * Le même choix, sans compte à rebours. L'hôte lance de lui-même le trajet au bout de quelques secondes ;
+ * dès que le conducteur touche la carte ou la liste, il regarde : on attend alors qu'il décide.
+ */
+private fun calmChoice(name: String, list: List<Route>, selected: Int, note: (Route) -> String, go: String, extra: Action?, onSelect: (Int) -> Unit, onGo: () -> Unit): Template =
+    MapWithContentTemplate.Builder().setContentTemplate(ListTemplate.Builder().setHeader(Header.Builder().setTitle(name).setStartHeaderAction(Action.BACK).build())
+        .setSingleList(ItemList.Builder().apply { list.forEach { r ->
+            addItem(Row.Builder().setTitle(formatDuration(r.duration) + " · " + r.via.ifBlank { "Itinéraire" }).addText(formatDistance(r.length) + " · " + (if (r.tolls.isNotEmpty() || r.hasTollRoad) "Péage" else "Sans péage") + note(r)).build())
+        } }.setSelectedIndex(selected).setOnSelectedListener(onSelect).build()).build())
+        .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setTitle(go).setFlags(Action.FLAG_PRIMARY).setBackgroundColor(CarColor.PRIMARY).setOnClickListener(onGo).build()).apply { extra?.let(::addAction) }.build()).build()
+
 /** Les itinéraires, leur durée et leurs péages, avant de démarrer. */
 class PreviewScreen(context: CarContext, private val renderer: CarRenderer, private val to: Place) : Screen(context) {
     private var routes: List<Route>? = null
@@ -205,10 +216,16 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
     private var noToll = Settings.now.options.avoidTolls
     private var job: Job? = null
 
+    /** Le conducteur regarde de lui-même : plus rien ne part tout seul. */
+    private var calm = false
+
     init {
         load()
-        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) = renderer.endPreview() })
+        renderer.onTouch = ::look
+        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) { renderer.onTouch = {}; renderer.endPreview() } })
     }
+
+    private fun look() { if (!calm && carContext.carAppApiLevel >= 7) { calm = true; if (routes != null) invalidate() } }
 
     private fun load() {
         routes = null; error = null; selected = 0
@@ -228,12 +245,16 @@ class PreviewScreen(context: CarContext, private val renderer: CarRenderer, priv
         error?.let { return MessageTemplate.Builder(it).setTitle(to.name).setHeaderAction(Action.BACK).addAction(Action.Builder().setTitle("Réessayer").setOnClickListener { load(); invalidate() }.build()).build() }
         @Suppress("DEPRECATION")
         val t = RoutePreviewNavigationTemplate.Builder().setTitle(to.name).setHeaderAction(Action.BACK)
-            .setActionStrip(ActionStrip.Builder().addAction(Action.Builder().setTitle(if (noToll) "Avec péage" else "Sans péage").setOnClickListener { noToll = !noToll; load(); invalidate() }.build()).build())
+            .setActionStrip(ActionStrip.Builder().addAction(toll()).build())
         val list = routes ?: return t.setLoading(true).build()
+        if (calm) return calmChoice(to.name, list, selected, { " · " + Traffic.formatMargin(it.margin) }, "Démarrer", toll(), { selected = it; renderer.showPreview(list, it); invalidate() }, ::go)
         return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r, " · " + Traffic.formatMargin(r.margin))).build()) } }
-            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
-            .setNavigateAction(Action.Builder().setTitle("Démarrer").setOnClickListener { list.getOrNull(selected)?.let { NavSession.start(it, to); screenManager.popToRoot() } }.build()).build()
+            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it); look() }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
+            .setNavigateAction(Action.Builder().setTitle("Démarrer").setOnClickListener(::go).build()).build()
     }
+
+    private fun toll(): Action = Action.Builder().setTitle(if (noToll) "Avec péage" else "Sans péage").setOnClickListener { noToll = !noToll; load(); invalidate() }.build()
+    private fun go() { routes?.getOrNull(selected)?.let { NavSession.start(it, to); screenManager.popToRoot() } }
 }
 
 /** Pendant un trajet : les autres façons d'arriver, comparées à l'itinéraire suivi. */
@@ -242,8 +263,12 @@ class OthersScreen(context: CarContext, private val renderer: CarRenderer) : Scr
     private var note: String? = null
     private var selected = 0
 
+    private var calm = false
+    private fun look() { if (!calm && carContext.carAppApiLevel >= 7) { calm = true; if (routes != null) invalidate() } }
+
     init {
-        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) = renderer.endPreview() })
+        renderer.onTouch = ::look
+        lifecycle.addObserver(object : DefaultLifecycleObserver { override fun onDestroy(owner: LifecycleOwner) { renderer.onTouch = {}; renderer.endPreview() } })
         lifecycleScope.launch {
             Repository.attempt { NavSession.others() }
                 .onSuccess { if (it.isEmpty()) note = "Aucun autre itinéraire d'ici." else { routes = it; renderer.showPreview(it, 0) } }.onFailure { note = Repository.explain(it) }
@@ -260,8 +285,10 @@ class OthersScreen(context: CarContext, private val renderer: CarRenderer) : Scr
         val list = routes ?: return t.setLoading(true).build()
         val left = s?.guidance?.remainingTime ?: s?.route?.duration ?: 0.0
         fun gap(r: Route) = Math.round((r.duration - left) / 60).let { if (it == 0L) " · pareil" else if (it > 0) " · +$it min" else " · −${-it} min" }
+        fun take() { list.getOrNull(selected)?.let(NavSession::take); screenManager.popToRoot() }
+        if (calm) return calmChoice(title, list, selected, ::gap, "Prendre", null, { selected = it; renderer.showPreview(list, it); invalidate() }, ::take)
         return t.setItemList(ItemList.Builder().apply { list.forEach { r -> addItem(Row.Builder().setTitle(title(r)).addText(detail(r, gap(r))).build()) } }
-            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it) }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
-            .setNavigateAction(Action.Builder().setTitle("Prendre celui-ci").setOnClickListener { list.getOrNull(selected)?.let(NavSession::take); screenManager.popToRoot() }.build()).build()
+            .setSelectedIndex(selected).setOnSelectedListener { selected = it; renderer.showPreview(list, it); look() }.setOnItemsVisibilityChangedListener { _, _ -> }.build())
+            .setNavigateAction(Action.Builder().setTitle("Prendre celui-ci").setOnClickListener(::take).build()).build()
     }
 }

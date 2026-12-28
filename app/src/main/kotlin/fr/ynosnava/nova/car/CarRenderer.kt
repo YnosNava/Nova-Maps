@@ -10,6 +10,9 @@ import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.View
@@ -41,7 +44,9 @@ import kotlin.math.roundToInt
 class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : DefaultLifecycleObserver {
     private var display: VirtualDisplay? = null
     private var stage: Stage? = null
-    private var visible: Rect? = null
+    private var room: CarRoom? = null
+    /** Le conducteur a touché la carte. */
+    var onTouch: () -> Unit = {}
     private var owner: LifecycleOwner? = null
     var onFollowChange: (Boolean) -> Unit = {}
     val following: Boolean get() = stage?.map?.following ?: true
@@ -81,17 +86,46 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
                     it.show()
                     it.map.onFollowChange = { f -> onFollowChange(f) }
                 }
+                room = CarRoom(container.width, container.height, container.dpi / 160f)
+                arrange()
                 refreshTheme()
                 update()
             }.onFailure { Log.e("Nova", "Carte impossible sur l'écran de la voiture", it); release() }
         }
 
-        override fun onVisibleAreaChanged(area: Rect) { visible = Rect(area); stage?.hud?.let { it.area = visible; it.invalidate() } }
+        override fun onVisibleAreaChanged(area: Rect) { room?.set(visible = area.box()); arrange() }
+        override fun onStableAreaChanged(area: Rect) { room?.set(stable = area.box()); arrange() }
+        override fun onClick(x: Float, y: Float) = onTouch()
         override fun onSurfaceDestroyed(container: SurfaceContainer) = release()
-        override fun onScroll(dx: Float, dy: Float) { stage?.map?.pan(dx, dy) }
+        override fun onScroll(dx: Float, dy: Float) {
+            val now = SystemClock.uptimeMillis()
+            // Deux doigts qui s'écartent glissent toujours un peu : pendant un zoom, la carte ne bouge pas.
+            if (now - pinchedAt < 300) return
+            slideX += dx; slideY += dy
+            if (now - slidAt < 300) slide() else if (waiting == null) waiting = Runnable { waiting = null; slide() }.also { hand.postDelayed(it, 60) }
+        }
         override fun onFling(vx: Float, vy: Float) = Unit
-        override fun onScale(x: Float, y: Float, factor: Float) { if (factor > 0) stage?.map?.zoomBy(factor.toDouble(), x, y) }
+        override fun onScale(x: Float, y: Float, factor: Float) {
+            if (factor <= 0) return
+            pinchedAt = SystemClock.uptimeMillis(); slidAt = 0
+            waiting?.let(hand::removeCallbacks); waiting = null; slideX = 0f; slideY = 0f
+            stage?.map?.pinch(factor.toDouble(), x, y)?.let(::keepZoom)
+            onTouch()
+        }
     }
+
+    // Un geste d'un doigt attend un instant de savoir si un second se pose.
+    private val hand = Handler(Looper.getMainLooper())
+    private var waiting: Runnable? = null
+    private var slideX = 0f
+    private var slideY = 0f
+    private var slidAt = 0L
+    private var pinchedAt = 0L
+    private fun slide() { slidAt = SystemClock.uptimeMillis(); val x = slideX; val y = slideY; slideX = 0f; slideY = 0f; stage?.map?.pan(x, y); onTouch() }
+
+    private fun Rect.box() = Box(left, top, right, bottom)
+    /** Un lecteur s'ouvre, une carte se ferme : votre position et les compteurs se replacent. */
+    private fun arrange() { val r = room ?: return; stage?.let { it.map.setRoom(r.area, r.centerX); it.hud.room = r; it.hud.invalidate() } }
 
     // Après [surface] : l'inscription appelle onCreate sur-le-champ, qui en a besoin.
     init { lifecycle.addObserver(this) }
@@ -106,16 +140,23 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     }
 
     fun recenter() { stage?.map?.follow(true) }
-    /** Le niveau choisi tient tout le trajet, et les suivants. */
-    fun zoom(by: Double) { stage?.map?.stepZoom(by)?.let { z -> Settings.update { it.copy(carZoom = z) } } }
+    fun zoom(by: Double) { stage?.map?.stepZoom(by)?.let(::keepZoom) }
+
+    /** Le niveau choisi tient tout le trajet, et les suivants. Écrit une fois le geste fini. */
+    private var zoomKept: Double? = null
+    private val saveZoom = Runnable { zoomKept?.let { z -> Settings.update { it.copy(carZoom = z) } }; zoomKept = null }
+    private fun keepZoom(z: Double) { zoomKept = z; hand.removeCallbacks(saveZoom); hand.postDelayed(saveZoom, 400) }
 
     fun showPreview(routes: List<Route>, index: Int) {
         preview = routes to index
         update()
         val st = stage ?: return
         val w = st.map.view.width
-        val a = visible
-        routes.getOrNull(index)?.let { st.map.fit(it.path.points, (a?.left ?: (w * .4).toInt()) + 40, (a?.top ?: 0) + 50, w - (a?.right ?: w) + 50, st.map.view.height - (a?.bottom ?: st.map.view.height) + 50) }
+        val h = st.map.view.height
+        val a = room?.area?.takeIf { it.width < w || it.height < h } ?: Box((w * .4).toInt(), 0, w, h)
+        // Un écran étroit garde de petites marges, sinon il ne resterait rien pour le trajet.
+        val m = minOf(45, a.width / 8)
+        routes.getOrNull(index)?.let { st.map.fit(it.path.points, a.left + m, a.top + 50, w - a.right + m, h - a.bottom + 50) }
     }
 
     fun endPreview() { if (preview != null) { preview = null; update(); recenter() } }
@@ -126,13 +167,13 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
         val fix = LocationSource.fix.value
         val g = s?.guidance
         val p = preview
-        st.map.fixedZoom = Settings.now.carZoom
+        st.map.fixedZoom = zoomKept ?: Settings.now.carZoom
         if (p != null) st.map.setRoutes(p.first, p.second) else if (s != null) st.map.setRoutes(listOf(s.route), 0, s.hazards) else st.map.setRoutes(emptyList(), 0)
         if (g != null && fix != null) { st.map.moveTo(g.position, g.bearing, fix.speed, true); if (p == null) st.map.setDriven(g.along) }
         else if (fix != null) st.map.moveTo(fix.at, fix.bearing, fix.speed, fix.speed > 3)
         st.hud.set(s?.let { it.speed } ?: fix?.speed ?: 0.0, g?.limit ?: if (s == null) NavSession.freeDrive.value.limit else 0,
             if (g != null) g.hazard else if (s == null && NavSession.freeDrive.value.inZone) 0.0 else null,
-            g?.next?.sign?.takeIf { g.nextDistance < (if (g.limit >= 90) 2000 else 500) }, g?.nextToll?.takeIf { it < 3000 })
+            g?.nextToll?.takeIf { it < 3000 })
         fuel(fix)
     }
 
@@ -157,7 +198,7 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
 
     private inner class Stage(context: Context, display: Display) : Presentation(context, display) {
         val map = NovaMap(this.context, carScreen = true)
-        val hud = Hud(this.context).also { it.area = visible }
+        val hud = Hud(this.context)
         override fun onCreate(savedInstanceState: Bundle?) {
             super.onCreate(savedInstanceState)
             setContentView(FrameLayout(context).apply { setBackgroundColor(Icons.VOID); addView(map.view); addView(hud) })
@@ -165,26 +206,25 @@ class CarRenderer(private val carContext: CarContext, lifecycle: Lifecycle) : De
     }
 }
 
-/** Ce que l'hôte ne sait pas montrer : limitation, vitesse, panneau de direction, zone radar, péage. */
+/** Ce que l'hôte ne sait pas montrer : limitation, vitesse, zone radar, péage. */
 @SuppressLint("ViewConstructor")
 private class Hud(context: Context) : View(context) {
-    var area: Rect? = null
+    var room: CarRoom? = null
     private var kmh = 0
     private var limit = 0
     private var hazard: String? = null
     private var toll: String? = null
-    private var sign: Sign? = null
     private val dp = resources.displayMetrics.density
     private val bold = ResourcesCompat.getFont(context, R.font.inter_semibold)
     private val sans = ResourcesCompat.getFont(context, R.font.inter_semibold)
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    fun set(speed: Double, limit: Int, hazard: Double?, sign: Sign?, toll: Double?) {
+    fun set(speed: Double, limit: Int, hazard: Double?, toll: Double?) {
         val k = (speed * 3.6).roundToInt()
         val h = hazard?.let { if (it > 0) formatDistance(it) else "En cours" }
         val t = toll?.let { "Péage · ${formatDistance(it)}" }
-        if (k == kmh && limit == this.limit && h == this.hazard && sign == this.sign && t == this.toll) return
-        kmh = k; this.limit = limit; this.hazard = h; this.sign = sign; this.toll = t
+        if (k == kmh && limit == this.limit && h == this.hazard && t == this.toll) return
+        kmh = k; this.limit = limit; this.hazard = h; this.toll = t
         invalidate()
     }
 
@@ -197,8 +237,9 @@ private class Hud(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) = Icons.dressed(skin) { paint(canvas) }
 
     private fun paint(canvas: Canvas) {
-        val a = area?.takeIf { !it.isEmpty } ?: Rect(0, 0, width, height)
-        val right = a.right - 14 * dp
+        val a = room?.area ?: Box(0, 0, width, height)
+        val narrow = room?.narrow == true
+        val right = (room?.gauges ?: a.right) - 14 * dp
         val bottom = a.bottom - 14 * dp
         // Vitesse, et la limitation juste au-dessus.
         val w = 70 * dp
@@ -215,11 +256,11 @@ private class Hud(context: Context) : View(context) {
             canvas.drawCircle(box.centerX(), cy, r - 1.75f * dp, line(Icons.OFFLINE, 3.5f))
             text(if (limit > 99) 19f else 23f, Icons.TEXT, bold); canvas.drawText("$limit", box.centerX(), baseline(cy), ink)
         }
-        // Sous la barre de boutons de l'hôte, à droite : panneau, danger, péage.
-        var top = a.top + 76 * dp
-        sign?.let { top = panel(canvas, it, right, top) + 8 * dp }
-        hazard?.let { top = radar(canvas, it, right, top) + 8 * dp }
-        toll?.let { strip(canvas, it, Icons.TEXT, right, top) }
+        // Sous la barre de boutons de l'hôte, à droite : zone radar, péage. À l'étroit, entre la carte de guidage et les boutons.
+        val edge = if (narrow) a.right - 4 * dp else right
+        var top = a.top + (if (narrow) 12 else 76) * dp
+        hazard?.let { top = radar(canvas, it, edge, top) + 8 * dp }
+        toll?.let { strip(canvas, if (narrow) it.substringAfter("· ") else it, Icons.TEXT, edge, top) }
     }
 
     private val logo by lazy { Icons.radar((26 * dp).toInt()) }
@@ -239,27 +280,6 @@ private class Hud(context: Context) : View(context) {
         val b = RectF(right - w, top, right, top + 34 * dp)
         c.drawRoundRect(b, 8 * dp, 8 * dp, fill(Icons.PANEL)); c.drawRoundRect(b, 8 * dp, 8 * dp, line(color and 0xFFFFFF or (0xB0 shl 24), 1.2f))
         text(15f, color, sans); c.drawText(s, b.centerX(), baseline(b.centerY()), ink)
-        return b.bottom
-    }
-
-    private fun panel(c: Canvas, s: Sign, right: Float, top: Float): Float {
-        val head = listOfNotNull(s.exit?.let { "Sortie $it" }, s.refs.take(2).joinToString(" / ").ifBlank { null }).joinToString(" · ")
-        val rows = listOfNotNull(head.ifBlank { null }) + s.towards.take(3)
-        if (rows.isEmpty()) return top
-        val accent = if (s.isMotorway) Icons.MOTORWAY else Icons.ROAD
-        text(16f, Icons.TEXT, sans)
-        val w = minOf(rows.maxOf { ink.measureText(it) } + 28 * dp, width * .42f)
-        val b = RectF(right - w, top, right, top + (rows.size * 22 + 14) * dp)
-        val round = android.graphics.Path().apply { addRoundRect(b, 12 * dp, 12 * dp, android.graphics.Path.Direction.CW) }
-        c.save(); c.clipPath(round)
-        c.drawRect(b, fill(Icons.PANEL)); c.drawRect(b.left, b.top, b.left + 5 * dp, b.bottom, fill(accent))
-        c.restore()
-        c.drawPath(round, line(accent and 0xFFFFFF or (0x80 shl 24), 1.2f))
-        rows.forEachIndexed { i, r ->
-            text(16f, if (i == 0 && head.isNotBlank()) accent else Icons.TEXT, sans, Paint.Align.LEFT)
-            val fit = android.text.TextUtils.ellipsize(r, android.text.TextPaint(ink), w - 26 * dp, android.text.TextUtils.TruncateAt.END).toString()
-            c.drawText(fit, b.left + 14 * dp, baseline(b.top + (18 + i * 22) * dp), ink)
-        }
         return b.bottom
     }
 }
