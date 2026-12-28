@@ -18,6 +18,7 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 - **Étapes** : ajoutez-les avant ou pendant le trajet, et faites-les glisser pour changer l'ordre.
 - **Autres itinéraires** : à comparer et à prendre en cours de route, sur le téléphone comme dans la voiture.
 - **Lieux par genre** : quatorze genres, autour de vous ou le long de la route, avec cuisine et ouverture quand elles sont connues.
+- **Vos lieux** : un nom, une adresse. Un lieu trouvé sur la carte s'y ajoute d'un bouton.
 - Recherche sur la carte : résultats numérotés, et « Rechercher dans cette zone » quand vous la déplacez.
 
 **Voiture**

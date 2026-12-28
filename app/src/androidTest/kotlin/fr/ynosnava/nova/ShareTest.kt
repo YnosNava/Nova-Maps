@@ -85,14 +85,18 @@ class ShareTest {
                 ui {
                     vm.sharing = false; val st = act.getSharedPreferences("nova", 0)
                     st.edit().remove("places").putString("home", "48.80\t2.32\tMaison\t1 rue du Bac").commit(); fr.ynosnava.nova.data.Settings.init(act)
-                    vm.open(fr.ynosnava.nova.ui.Screen.PLACES); vm.addPlace(); vm.choose(Place("Rue de Paris", "77127 Lieusaint", LatLon(48.63, 2.55)))
-                    vm.savePlace(vm.draft!!, "Levant M. Perey"); vm.addPlace(); vm.choose(Place("Piscine", "Rungis", LatLon(48.74, 2.35)))
+                    vm.open(fr.ynosnava.nova.ui.Screen.PLACES); vm.edit(fr.ynosnava.nova.ui.Draft())
                 }
+                fun saved() = fr.ynosnava.nova.data.Settings.now.places.map { it.name to it.detail }
                 Thread.sleep(1500); shot("69-nouveau-lieu")
-                ui { vm.savePlace(vm.draft!!, "  "); fr.ynosnava.nova.data.Settings.init(act); assertEquals(listOf("Maison", "Levant M. Perey", "Piscine"), fr.ynosnava.nova.data.Settings.now.places.map { it.name }) }
+                // Une adresse complète s'enregistre d'un coup ; sans ville, on demande d'abord.
+                ui { vm.savePlace("Levant M. Perey", "15 avenue laplace arcueil") }; until("adresse sûre") { vm.draft == null }
+                ui { assertEquals("Levant M. Perey" to "15 Avenue Laplace, 94110 Arcueil", saved().last()); vm.edit(fr.ynosnava.nova.ui.Draft()); vm.savePlace("La gare", "12 rue de la gare") }
+                until("adresse à confirmer") { vm.located.value != null }; Thread.sleep(800); shot("69b-a-confirmer")
+                ui { assertEquals(2, saved().size); vm.savePlace("La gare", "12 rue de la gare"); assertEquals(3, saved().size); fr.ynosnava.nova.data.Settings.init(act); assertEquals(listOf("Maison", "Levant M. Perey", "La gare"), saved().map { it.first }) }
                 Thread.sleep(1000); shot("70-lieux")
-                ui { vm.draft = fr.ynosnava.nova.ui.Draft(fr.ynosnava.nova.data.Settings.now.places[0], 0); vm.movePlace(vm.draft!!); vm.choose(Place("Rue Haute", "Arcueil", LatLon(48.81, 2.33))); assertEquals("Maison", vm.draft!!.place.name); vm.savePlace(vm.draft!!, "Chez moi"); vm.removePlace(2)
-                    assertEquals(listOf("Chez moi" to "Rue Haute, Arcueil", "Levant M. Perey" to "Rue de Paris, 77127 Lieusaint"), fr.ynosnava.nova.data.Settings.now.places.map { it.name to it.detail }); vm.home() }
+                ui { vm.edit(fr.ynosnava.nova.ui.Draft(fr.ynosnava.nova.data.Settings.now.places[0], 0)) }; Thread.sleep(1000); shot("70b-modifier")
+                ui { vm.savePlace("Chez moi", "1 rue du Bac"); assertEquals("Chez moi" to "1 rue du Bac", saved()[0]); vm.removePlace(2); assertEquals(2, saved().size); vm.home() }
                 Thread.sleep(1500); shot("71-accueil-lieux")
                 // Les lieux par genre : rien sur la carte avant la recherche, plus rien après.
                 val map = fr.ynosnava.nova.map.NovaMapDebug.last!!
@@ -102,6 +106,10 @@ class ShareTest {
                 ui { val l = vm.found.value!!; assertTrue("${l.map { it.name }}", l.count { it.name.contains("piscine", true) } >= 2) }; Thread.sleep(3500); shot("74-piscines")
                 ui { vm.closeResults(); assertTrue(vm.screen == fr.ynosnava.nova.ui.Screen.MAP) }
                 ui { vm.searchFor(fr.ynosnava.nova.ui.Target.TO); vm.explore(Genre.RESTAURANT) }; until("restaurants") { !vm.found.value.isNullOrEmpty() }; ui { vm.pointed = 1 }; Thread.sleep(3500); shot("75-restaurants")
+                // Un lieu trouvé sur la carte s'enregistre : seul le nom est demandé.
+                ui { vm.edit(fr.ynosnava.nova.ui.Draft(vm.found.value!![1].copy(note = ""))) }; Thread.sleep(1000); shot("75b-enregistrer")
+                ui { val p = vm.found.value!![1]; vm.savePlace("Notre table", ""); assertTrue(saved().last().let { it.first == "Notre table" && it.second.startsWith(p.name) }); assertTrue(vm.screen == fr.ynosnava.nova.ui.Screen.RESULTS) }; Thread.sleep(1000); shot("75c-enregistre")
+                ui { vm.removePlace(2) }
                 ui { val c = map.map!!.cameraPosition.target!!; vm.searchHere(offset(LatLon(c.latitude, c.longitude), 900.0, 225.0) to offset(LatLon(c.latitude, c.longitude), 900.0, 45.0)) }; until("restaurants ici") { !vm.found.busy && !vm.found.value.isNullOrEmpty() }
                 ui { vm.choose(vm.found.value!!.first()); assertEquals("", vm.to!!.note); vm.home() }; Thread.sleep(1500); shot("76-carte-calme")
                 // L'heure de départ : demain 18 h coûte plus que demain 4 h.

@@ -3,6 +3,9 @@ package fr.ynosnava.nova.core
 import java.net.URLEncoder
 import java.util.Locale
 
+/** L'endroit d'une adresse écrite à la main. [sure] : elle répond en tout point à ce qui est écrit. */
+class Located(val place: Place, val sure: Boolean)
+
 /** Recherche de lieux : Photon (OpenStreetMap) et la Base Adresse Nationale (Géoplateforme). */
 object Geocoder {
     private fun q(s: String) = URLEncoder.encode(s, "UTF-8")
@@ -38,6 +41,18 @@ object Geocoder {
         val p = f.obj("properties") ?: return@mapNotNull null
         if ((p.num("score") ?: 0.0) < 0.5) return@mapNotNull null
         Place(p.str("name") ?: return@mapNotNull null, listOfNotNull(p.str("postcode"), p.str("city")).joinToString(" "), point(f) ?: return@mapNotNull null)
+    }
+
+    fun addressUrl(text: String, near: LatLon?) = "https://data.geopf.fr/geocodage/search?q=${q(text)}&autocomplete=0&limit=5${near(near)}"
+    private fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").replace(Regex("[^a-z0-9]+"), " ").trim()
+
+    /** L'adresse écrite, si la base nationale la reconnaît sans doute possible : le bon numéro, et une ville nommée. « 12 rue de la Gare » existe partout. */
+    fun exact(text: String, ban: String): Place? {
+        val p = parse(ban).arr("features").firstOrNull().obj("properties") ?: return null
+        val said = " ${plain(text)} "
+        val town = listOfNotNull(p.str("postcode"), p.str("city")).any { " ${plain(it)} " in said }
+        val numbered = text.trim().first().isDigit()
+        return if ((p.num("score") ?: 0.0) >= .8 && town && (!numbered || p.str("housenumber") != null)) parseBan(ban).firstOrNull() else null
     }
 
     private fun point(f: kotlinx.serialization.json.JsonElement): LatLon? {

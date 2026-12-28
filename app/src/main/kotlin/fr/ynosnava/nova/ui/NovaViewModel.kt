@@ -18,10 +18,10 @@ import java.time.Instant
 
 enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS, PLACES }
 enum class Tab(val label: String) { GENERAL("Général"), LOOK("Apparence"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
-enum class Target { FROM, TO, STOP, PLACE }
+enum class Target { FROM, TO, STOP }
 
-/** Un lieu en cours de nommage. [index] : celui qu'il remplace, ou -1 pour un nouveau. */
-data class Draft(val place: Place, val index: Int = -1)
+/** Un lieu en cours d'enregistrement. [place] : null si son adresse reste à écrire. [index] : celui qu'il remplace, ou -1 pour un nouveau. */
+data class Draft(val place: Place? = null, val index: Int = -1)
 
 class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)
 
@@ -69,25 +69,46 @@ class NovaViewModel : ViewModel() {
 
     // --- Vos lieux ---
     var draft by mutableStateOf<Draft?>(null)
-    /** Le lieu dont on cherche la nouvelle adresse ; il garde son nom. */
-    private var moving: Draft? = null
-    fun addPlace() { moving = null; searchFor(Target.PLACE) }
-    fun movePlace(d: Draft) { draft = null; searchFor(Target.PLACE); moving = d }
-    fun savePlace(d: Draft, name: String) {
-        val p = d.place.copy(name = name.trim().ifBlank { d.place.name })
-        Settings.update { it.copy(places = if (d.index in it.places.indices) it.places.toMutableList().apply { set(d.index, p) } else it.places + p) }
-        draft = null
+        private set
+    /** L'adresse écrite, une fois située. Si elle n'est pas sûre, elle attend votre accord. */
+    var located by mutableStateOf(Load<Located>())
+        private set
+    private var locating: Job? = null
+
+    /** Ouvre la fenêtre d'un lieu : vide, sur un lieu trouvé, ou sur un lieu enregistré. */
+    fun edit(d: Draft?) { locating?.cancel(); located = Load(); draft = d }
+    /** L'adresse a changé : ce qu'on en savait ne vaut plus. */
+    fun retype() { locating?.cancel(); located = Load() }
+
+    fun savePlace(name: String, address: String) {
+        val d = draft ?: return
+        val old = d.place; val text = address.trim()
+        if (old != null && (d.index < 0 || text == old.detail.trim())) {
+            val called = name.trim().ifBlank { old.name }
+            // Sous un autre nom, l'enseigne reste lisible dans l'adresse.
+            val detail = if (d.index >= 0 || called == old.name) old.detail else listOf(old.name, old.detail).filter { it.isNotBlank() }.joinToString(", ")
+            return keep(d, Place(called, detail, old.at))
+        }
+        if (text.length < 3 || located.busy) return
+        val found = located.value
+        if (found != null) return keep(d, named(name, found.place))
+        located = Load(busy = true)
+        locating = viewModelScope.launch {
+            Repository.attempt { Repository.locate(text, LocationSource.fix.value?.at) }
+                .onSuccess { r -> if (r == null) located = Load(error = "Adresse introuvable. Vérifiez le numéro, la rue et la ville.") else if (r.sure) keep(d, named(name, r.place)) else located = Load(r) }
+                .onFailure { located = Load(error = Repository.explain(it)) }
+        }
     }
-    fun removePlace(index: Int) { Settings.update { it.copy(places = it.places.filterIndexed { i, _ -> i != index }) }; draft = null }
+    private fun named(name: String, p: Place) = Place(name.trim().ifBlank { p.name }, p.address, p.at)
+    private fun keep(d: Draft, p: Place) {
+        Settings.update { it.copy(places = if (d.index in it.places.indices) it.places.toMutableList().apply { set(d.index, p) } else it.places + p) }
+        edit(null)
+    }
+    fun removePlace(index: Int) { Settings.update { it.copy(places = it.places.filterIndexed { i, _ -> i != index }) }; edit(null) }
 
     fun choose(found: Place) {
         val p = found.copy(note = "")
         when (target) {
-            Target.PLACE -> {
-                val old = moving; moving = null
-                closeSearch()
-                draft = Draft(p.copy(name = old?.place?.name ?: p.name, detail = listOf(p.name, p.detail).filter { it.isNotBlank() }.joinToString(", ")), old?.index ?: -1)
-            }
             Target.FROM -> { from = p; closeSearch(); refresh() }
             Target.TO -> { closeSearch(); go(p) }
             Target.STOP -> { closeSearch(); if (NavSession.state.value != null) NavSession.addStop(p) else addStop(p) }

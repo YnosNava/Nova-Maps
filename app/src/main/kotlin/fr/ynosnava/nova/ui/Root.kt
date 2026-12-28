@@ -158,7 +158,7 @@ fun NovaRoot(vm: NovaViewModel) {
             })
             vm.screen == Screen.PLAN -> PlanScreen(vm, prefs)
             vm.screen == Screen.JOURNEY -> JourneyScreen(vm)
-            vm.screen == Screen.RESULTS -> ResultsScreen(vm) { map.area(with(density) { 130.dp.toPx() }, map.view.height * .58f)?.let(vm::searchHere) }
+            vm.screen == Screen.RESULTS -> ResultsScreen(vm, prefs) { map.area(with(density) { 130.dp.toPx() }, map.view.height * .58f)?.let(vm::searchHere) }
             vm.screen == Screen.MAP -> HomeScreen(vm, following, free.speed, free.limit, free.inZone, center, compass = { CompassButton({ bearing.doubleValue }, headingUp, following) { map.toggleOrientation() } }, onRecenter = { map.follow(true) })
         }
         if (s != null && vm.stages && !adding) StagesCard(s, Modifier.align(Alignment.BottomCenter), onAdd = { vm.searchFor(Target.STOP) }, onClose = { vm.stages = false })

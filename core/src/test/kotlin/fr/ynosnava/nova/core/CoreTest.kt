@@ -247,6 +247,12 @@ class CoreTest {
         val ban = Geocoder.parseBan("""{"features":[{"geometry":{"coordinates":[2.35995,48.855602]},"properties":{"score":0.97,"name":"12 Rue de Rivoli","postcode":"75004","city":"Paris"}}]}""")
         val ph = Geocoder.parsePhoton("""{"features":[{"geometry":{"coordinates":[2.37,48.84]},"properties":{"name":"Gare de Lyon","street":"Place Louis Armand","postcode":"75012","city":"Paris","countrycode":"FR","country":"France"}}]}""")
         assertEquals("Place Louis Armand, 75012 Paris", ph[0].detail)
+        // Une adresse écrite n'est sûre qu'avec son numéro et sa ville.
+        fun found(score: Double, number: String?) = """{"features":[{"geometry":{"coordinates":[2.33,48.8]},"properties":{"score":$score,"name":"${number?.plus(" ") ?: ""}Rue de l'Église",${number?.let { "\"housenumber\":\"$it\"," } ?: ""}"postcode":"13200","city":"Saint-Rémy"}}]}"""
+        assertEquals("12 Rue de l'Église, 13200 Saint-Rémy", Geocoder.exact("12 rue de l'eglise, SAINT REMY", found(.97, "12"))!!.address)
+        assertNotNull(Geocoder.exact("12 rue de l'église 13200", found(.97, "12"))); assertNotNull(Geocoder.exact("rue de l'église Saint-Rémy", found(.95, null)))
+        assertNull(Geocoder.exact("12 rue de l'église", found(.97, "12"))); assertNull(Geocoder.exact("99 rue de l'église 13200", found(.85, null))); assertNull(Geocoder.exact("12 rue eglis saint remy", found(.62, "12"))); assertNull(Geocoder.exact("rien", """{"features":[]}"""))
+        assertEquals("94110 Arcueil", Place("Arcueil", "94110 Arcueil", LatLon(48.8, 2.33)).address)
         assertEquals("12 Rue de Rivoli", Geocoder.merge("12 rue", ph, ban)[0].name); assertEquals("Gare de Lyon", Geocoder.merge("gare", ph, ban)[0].name)
     }
 

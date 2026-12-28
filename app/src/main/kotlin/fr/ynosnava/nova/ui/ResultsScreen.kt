@@ -17,12 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import fr.ynosnava.nova.core.distance
+import fr.ynosnava.nova.data.Prefs
 import fr.ynosnava.nova.core.formatDistance
 import fr.ynosnava.nova.nav.LocationSource
 
 /** Les résultats d'une recherche, numérotés sur la carte et dans la liste. */
 @Composable
-fun ResultsScreen(vm: NovaViewModel, onSearchHere: () -> Unit) {
+fun ResultsScreen(vm: NovaViewModel, prefs: Prefs, onSearchHere: () -> Unit) {
     val list = rememberLazyListState()
     val focus = LocalFocusManager.current
     LaunchedEffect(Unit) { focus.clearFocus() }
@@ -47,7 +48,11 @@ fun ResultsScreen(vm: NovaViewModel, onSearchHere: () -> Unit) {
                                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) { Body(p.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (p.detail.isNotBlank()) Body(p.detail, color = Nova.Muted, size = 13.sp, lines = if (on) 3 else 1); if (p.note.isNotBlank()) Body(p.note, color = if (p.note.contains("Fermé")) Nova.Warn else Nova.Signal, size = 13.sp, lines = if (on) 3 else 1) }
                                 if (here != null) Strong(formatDistance(distance(here, p.at)), color = Nova.Muted, size = 12.sp, bold = false)
                             }
-                            if (on) { Spacer(Modifier.height(10.dp)); Action(if (vm.target == Target.TO) "Y aller" else if (vm.target == Target.STOP) "Ajouter cette étape" else "Choisir", Modifier.fillMaxWidth(), filled = true) { vm.choose(p) } }
+                            if (on) { Spacer(Modifier.height(10.dp)); Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                val known = prefs.places.any { distance(it.at, p.at) < 5 }
+                                Action(if (vm.target == Target.TO) "Y aller" else if (vm.target == Target.STOP) "Ajouter cette étape" else "Choisir", Modifier.weight(1f), filled = true) { vm.choose(p) }
+                                Action(if (known) "Enregistré" else "Enregistrer", enabled = !known) { vm.edit(Draft(p.copy(note = ""))) }
+                            } }
                         }
                         Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
                     }
@@ -55,4 +60,5 @@ fun ResultsScreen(vm: NovaViewModel, onSearchHere: () -> Unit) {
             }
         }
     }
+    PlaceDialog(vm)
 }

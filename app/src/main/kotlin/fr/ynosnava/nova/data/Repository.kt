@@ -67,6 +67,17 @@ object Repository {
         Geocoder.merge(text, a.getOrDefault(emptyList()), b.getOrDefault(emptyList()))
     }
 
+    /** Situe une adresse écrite à la main ; null si elle est introuvable. */
+    suspend fun locate(text: String, near: LatLon?): Located? = coroutineScope {
+        val photon = async { attempt { Geocoder.parsePhoton(call(Geocoder.photonUrl(text, near))) } }
+        val ban = attempt { call(Geocoder.addressUrl(text, near)) }
+        ban.getOrNull()?.let { b -> attempt { Geocoder.exact(text, b) }.getOrNull() }?.let { photon.cancel(); return@coroutineScope Located(it, true) }
+        val a = photon.await()
+        if (a.isFailure && ban.isFailure) throw a.exceptionOrNull()!!
+        val known = ban.getOrNull()?.let { b -> attempt { Geocoder.parseBan(b) }.getOrNull() }.orEmpty()
+        Geocoder.merge(text, a.getOrDefault(emptyList()), known).firstOrNull()?.let { Located(it, false) }
+    }
+
     /** Tous les résultats d'un cadre de carte. */
     suspend fun searchArea(text: String, south: LatLon, north: LatLon): List<Place> = Geocoder.distinct(Geocoder.parsePhoton(call(Geocoder.areaUrl(text, south, north))))
 
