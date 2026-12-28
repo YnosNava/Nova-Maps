@@ -170,6 +170,7 @@ fun NovaRoot(vm: NovaViewModel) {
             Screen.TRIP -> TripScreen(vm)
             Screen.TRAFFIC -> TrafficScreen(vm, prefs)
             Screen.SETTINGS -> SettingsScreen(vm, prefs)
+            Screen.PLACES -> PlacesScreen(vm, prefs)
             else -> Unit
         }
         if (vm.layers && vm.screen == Screen.MAP && s == null) LayersCard(vm, prefs, Modifier.align(Alignment.BottomCenter))
@@ -193,8 +194,7 @@ private fun HomeScreen(vm: NovaViewModel, following: Boolean, speed: Double, lim
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Shortcut("Maison") { prefs.home?.let(vm::go) ?: vm.searchFor(Target.HOME) }
-            Shortcut("Travail") { prefs.work?.let(vm::go) ?: vm.searchFor(Target.WORK) }
+            Shortcut("Lieux") { vm.open(Screen.PLACES) }
             Shortcut("Horaires") { vm.around(center) }
             Shortcut("Trafic") { vm.open(Screen.TRAFFIC) }
         }

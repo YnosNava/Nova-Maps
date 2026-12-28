@@ -183,7 +183,9 @@ class FindScreen(context: CarContext, private val renderer: CarRenderer, private
 class PlacesScreen(context: CarContext, private val renderer: CarRenderer) : Screen(context) {
     override fun onGetTemplate(): Template {
         val p = Settings.now
-        val list = (listOfNotNull(p.home, p.work) + p.recents).take(6)
+        // Vos lieux d'abord, puis les destinations récentes, autant que la voiture en accepte.
+        val most = if (carContext.carAppApiLevel >= 2) runCatching { carContext.getCarService(androidx.car.app.constraints.ConstraintManager::class.java).getContentLimit(androidx.car.app.constraints.ConstraintManager.CONTENT_LIMIT_TYPE_LIST) }.getOrDefault(6) else 6
+        val list = (p.places + p.recents.filter { it !in p.places }).take(most)
         return ListTemplate.Builder().setTitle("Lieux").setHeaderAction(Action.BACK)
             .setSingleList(ItemList.Builder().setNoItemsMessage("Aucun lieu enregistré").apply { list.forEach { x -> addItem(row(x) { screenManager.push(PreviewScreen(carContext, renderer, x)) }) } }.build()).build()
     }

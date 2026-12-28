@@ -9,9 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TimeInput
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -189,22 +186,23 @@ private fun HourStrip(r: Route, onPick: (Instant) -> Unit) = Column(Modifier.fil
     Body("Trafic habituel, d'après des statistiques. Ni accident, ni travaux, ni grands départs.", Modifier.padding(top = 4.dp), color = Nova.Muted, size = 12.sp)
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TimeDialog(vm: NovaViewModel, close: () -> Unit) {
     val now = vm.time?.atZone(ZONE)?.toLocalTime() ?: LocalTime.now()
     val today = LocalDate.now()
-    val state = rememberTimePickerState(now.hour, now.minute, true)
+    var hour by remember { mutableIntStateOf(now.hour) }
+    var minute by remember { mutableIntStateOf(now.minute) }
     var arrive by remember { mutableStateOf(vm.arriveBy) }
     var day by remember { mutableStateOf(vm.time?.atZone(ZONE)?.toLocalDate() ?: today) }
     Dialog(close) {
         Column(Modifier.panel(Nova.LineStrong).padding(18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Partir à", !arrive) { arrive = false }; Chip("Arriver à", arrive) { arrive = true } }
             Spacer(Modifier.height(14.dp))
-            TimeInput(state)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Count("heure", hour, 23, Modifier.weight(1f), 2) { hour = it }; Count("minute", minute, 59, Modifier.weight(1f), 2) { minute = it } }
+            Spacer(Modifier.height(12.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (i in 0L..6L) { val d = today.plusDays(i); Chip(if (i == 0L) "Aujourd'hui" else if (i == 1L) "Demain" else d.format(SHORT_DAY), d == day) { day = d } } }
             Spacer(Modifier.height(16.dp))
-            Action("Valider", Modifier.fillMaxWidth(), filled = true) { vm.schedule(day.atTime(state.hour, state.minute).atZone(ZONE).toInstant(), arrive); close() }
+            Action("Valider", Modifier.fillMaxWidth(), filled = true) { vm.schedule(day.atTime(hour, minute).atZone(ZONE).toInstant(), arrive); close() }
             Spacer(Modifier.height(8.dp))
             Action("Partir maintenant", Modifier.fillMaxWidth(), color = Nova.Muted) { vm.schedule(null, false); close() }
         }

@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -77,18 +78,61 @@ private fun Field(value: String, hint: String, modifier: Modifier = Modifier, se
 }
 
 @Composable
-fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Target.HOME -> "Votre maison"; Target.WORK -> "Votre travail"; Target.FROM -> "Départ"; Target.TO -> "Destination"; Target.STOP -> "Étape" }, { vm.back() }) {
+fun SearchScreen(vm: NovaViewModel, prefs: Prefs) = Page(when (vm.target) { Target.PLACE -> "Adresse du lieu"; Target.FROM -> "Départ"; Target.TO -> "Destination"; Target.STOP -> "Étape" }, { vm.back() }) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Field(vm.query, "Adresse, lieu, gare…", Modifier.focusRequester(focus)) { vm.type(it) }
     Spacer(Modifier.height(10.dp))
     val here = LocationSource.fix.value?.at
     if (vm.query.trim().length < 2) {
-        val saved = listOfNotNull(prefs.home, prefs.work).takeIf { vm.target in setOf(Target.TO, Target.FROM, Target.STOP) }.orEmpty() + prefs.recents
+        val saved = if (vm.target == Target.PLACE) prefs.recents else prefs.places + prefs.recents.filter { it !in prefs.places }
         LazyColumn { items(saved) { PlaceRow(it, here) { vm.choose(it) } } }
     } else {
         if (!vm.results.value.isNullOrEmpty()) { Action("Voir sur la carte", Modifier.fillMaxWidth()) { vm.showOnMap() }; Spacer(Modifier.height(6.dp)) }
         Status(vm.results, "Aucun lieu trouvé.") { list -> LazyColumn { items(list) { PlaceRow(it, here) { vm.choose(it) } } } }
+    }
+}
+
+/** Vos lieux, sous vos propres noms. Toucher un lieu y mène. */
+@Composable
+fun PlacesScreen(vm: NovaViewModel, prefs: Prefs) = Page("Vos lieux", { vm.back() }) {
+    val here = LocationSource.fix.value?.at
+    Action("Ajouter un lieu", Modifier.fillMaxWidth(), filled = true) { vm.addPlace() }
+    Spacer(Modifier.height(10.dp))
+    if (prefs.places.isEmpty()) Body("Enregistrez ici votre maison, votre travail, la famille, une salle… sous le nom que vous voulez.", color = Nova.Muted)
+    LazyColumn { itemsIndexed(prefs.places) { i, p ->
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).clickable { vm.go(p) }.padding(vertical = 12.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Body(p.name, size = 16.sp, weight = FontWeight.Medium, lines = 1); if (p.detail.isNotBlank()) Body(p.detail, color = Nova.Muted, size = 13.sp, lines = 1) }
+                    if (here != null) Strong(formatDistance(distance(here, p.at)), Modifier.padding(start = 10.dp), color = Nova.Muted, size = 12.sp, bold = false)
+                }
+                Body("Modifier", Modifier.clickable { vm.draft = Draft(p, i) }.padding(horizontal = 10.dp, vertical = 16.dp).semantics { contentDescription = "Modifier ${p.name}" }, color = Nova.Signal, size = 14.sp)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Nova.Line))
+        }
+    } }
+    vm.draft?.let { d -> PlaceDialog(vm, d) }
+}
+
+@Composable
+private fun PlaceDialog(vm: NovaViewModel, d: Draft) = androidx.compose.ui.window.Dialog({ vm.draft = null }) {
+    var name by remember(d) { mutableStateOf(d.place.name.take(40)) }
+    Column(Modifier.panel(Nova.LineStrong).padding(18.dp)) {
+        Strong(if (d.index < 0) "Nouveau lieu" else "Modifier le lieu", size = 17.sp)
+        Spacer(Modifier.height(12.dp))
+        Body("Nom", color = Nova.Muted, size = 13.sp)
+        Spacer(Modifier.height(6.dp))
+        Field(name, "Maison, Travail, Chez Paul…") { name = it.take(40) }
+        Spacer(Modifier.height(10.dp))
+        Body(d.place.detail, color = Nova.Muted, size = 13.sp, lines = 2)
+        Spacer(Modifier.height(14.dp))
+        Action("Enregistrer", Modifier.fillMaxWidth(), filled = true) { vm.savePlace(d, name) }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Action("Changer l'adresse", Modifier.weight(1f)) { vm.movePlace(d.copy(place = d.place.copy(name = name.trim().ifBlank { d.place.name }))) }
+            if (d.index >= 0) Action("Supprimer", color = Nova.Offline) { vm.removePlace(d.index) }
+        }
     }
 }
 
@@ -252,8 +296,10 @@ private fun GeneralTab(vm: NovaViewModel, prefs: Prefs) {
         val fresh = news !is Updater.State.Idle && news !is Updater.State.Latest && news !is Updater.State.Checking
         if (fresh) { Section("Mise à jour"); UpdateBlock() }
         Section("Lieux")
-        PlaceSetting("Maison", prefs.home) { vm.searchFor(Target.HOME) }
-        PlaceSetting("Travail", prefs.work) { vm.searchFor(Target.WORK) }
+        Row(Modifier.fillMaxWidth().clickable { vm.open(Screen.PLACES) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Body("Vos lieux", weight = FontWeight.Medium); Body(prefs.places.joinToString(", ") { it.name }.ifBlank { "Aucun pour l'instant" }, color = Nova.Muted, size = 13.sp, lines = 1) }
+            Body("Ouvrir", color = Nova.Signal, size = 14.sp)
+        }
 
         Section("Trajets")
         Choice("Mode ouvert en premier", "", TravelMode.entries.map { it to it.label }, prefs.mode) { v -> Settings.update { it.copy(mode = v) } }
@@ -496,12 +542,6 @@ private fun SourcesTab(vm: NovaViewModel, prefs: Prefs) {
         KeyField("Île-de-France Mobilités (RATP)", prefs.primKey, { uri.openUri(PRIM_URL) }) { k -> Settings.update { it.copy(primKey = k) } }
         KeyField("SNCF", prefs.sncfKey, { uri.openUri(SNCF_URL) }) { k -> Settings.update { it.copy(sncfKey = k) } }
         }
-}
-
-@Composable
-private fun PlaceSetting(label: String, p: Place?, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) { Body(label, weight = FontWeight.Medium); Body(p?.detail ?: "Non défini", color = Nova.Muted, size = 13.sp, lines = 1) }
-    Body(if (p == null) "Choisir" else "Modifier", color = Nova.Signal, size = 14.sp)
 }
 
 @Composable

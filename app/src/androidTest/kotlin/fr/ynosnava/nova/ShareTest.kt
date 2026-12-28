@@ -81,6 +81,19 @@ class ShareTest {
                 ui { fr.ynosnava.nova.ui.ShareForm.advanced = true }; Thread.sleep(1500); shot("61b-avance")
                 ui { fr.ynosnava.nova.ui.ShareForm.until = true }; Thread.sleep(1500); shot("61c-date")
                 ui { fr.ynosnava.nova.ui.ShareForm.advanced = false; fr.ynosnava.nova.ui.ShareForm.until = false }
+                // Vos lieux : l'ancienne maison est reprise, on en ajoute, renomme, retire.
+                ui {
+                    vm.sharing = false; val st = act.getSharedPreferences("nova", 0)
+                    st.edit().remove("places").putString("home", "48.80\t2.32\tMaison\t1 rue du Bac").commit(); fr.ynosnava.nova.data.Settings.init(act)
+                    vm.open(fr.ynosnava.nova.ui.Screen.PLACES); vm.addPlace(); vm.choose(Place("Rue de Paris", "77127 Lieusaint", LatLon(48.63, 2.55)))
+                    vm.savePlace(vm.draft!!, "Levant M. Perey"); vm.addPlace(); vm.choose(Place("Piscine", "Rungis", LatLon(48.74, 2.35)))
+                }
+                Thread.sleep(1500); shot("69-nouveau-lieu")
+                ui { vm.savePlace(vm.draft!!, "  "); fr.ynosnava.nova.data.Settings.init(act); assertEquals(listOf("Maison", "Levant M. Perey", "Piscine"), fr.ynosnava.nova.data.Settings.now.places.map { it.name }) }
+                Thread.sleep(1000); shot("70-lieux")
+                ui { vm.draft = fr.ynosnava.nova.ui.Draft(fr.ynosnava.nova.data.Settings.now.places[0], 0); vm.movePlace(vm.draft!!); vm.choose(Place("Rue Haute", "Arcueil", LatLon(48.81, 2.33))); assertEquals("Maison", vm.draft!!.place.name); vm.savePlace(vm.draft!!, "Chez moi"); vm.removePlace(2)
+                    assertEquals(listOf("Chez moi" to "Rue Haute, Arcueil", "Levant M. Perey" to "Rue de Paris, 77127 Lieusaint"), fr.ynosnava.nova.data.Settings.now.places.map { it.name to it.detail }); vm.home() }
+                Thread.sleep(1500); shot("71-accueil-lieux")
                 // L'heure de départ : demain 18 h coûte plus que demain 4 h.
                 ui { vm.sharing = false; vm.pickMode(TravelMode.CAR); vm.go(Place("Porte de Bagnolet", "Paris", LatLon(48.8640, 2.4090))) }
                 until("itinéraires") { !vm.routes.value.isNullOrEmpty() }

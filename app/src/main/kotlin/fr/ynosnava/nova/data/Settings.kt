@@ -58,8 +58,8 @@ data class Prefs(
     /** Adresse et mot de passe du relais personnel ; il remplace les deux clés. */
     val relay: String = "",
     val relayPass: String = "",
-    val home: Place? = null,
-    val work: Place? = null,
+    /** Vos lieux, sous le nom que vous leur donnez. */
+    val places: List<Place> = emptyList(),
     val recents: List<Place> = emptyList(),
 ) {
     fun skin(night: Boolean): Skin = Skin.of(look, night, custom)
@@ -113,8 +113,8 @@ object Settings {
             sncfKey = store.getString("sncf", "") ?: "",
             relay = store.getString("relay", "") ?: "",
             relayPass = store.getString("relayPass", "") ?: "",
-            home = decode(store.getString("home", null)),
-            work = decode(store.getString("work", null)),
+            // Avant la 0.8.2 : une maison et un travail, rien d'autre. Ils deviennent les deux premiers lieux.
+            places = store.getString("places", null)?.split('\n')?.mapNotNull(::decode) ?: listOfNotNull(decode(store.getString("home", null)), decode(store.getString("work", null))),
             recents = store.getString("recents", "")!!.split('\n').mapNotNull(::decode),
         )
     }
@@ -132,7 +132,7 @@ object Settings {
             SWAPPABLE.forEach { k -> putString("swap${k.name}", p.swaps.swaps[k]?.name) }
             putInt("longWalk", p.swaps.longWalk); putInt("swapLimit", p.swaps.limit); putString("mode", p.mode.name)
             putString("prim", p.primKey); putString("sncf", p.sncfKey); putString("relay", p.relay); putString("relayPass", p.relayPass)
-            putString("home", p.home?.let(::encode)); putString("work", p.work?.let(::encode))
+            putString("places", p.places.joinToString("\n", transform = ::encode)); remove("home"); remove("work")
             putString("recents", p.recents.joinToString("\n", transform = ::encode))
         }.apply()
     }

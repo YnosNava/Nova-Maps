@@ -16,9 +16,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 
-enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS }
+enum class Screen { MAP, SEARCH, RESULTS, PLAN, JOURNEY, AROUND, TRIP, TRAFFIC, SETTINGS, PLACES }
 enum class Tab(val label: String) { GENERAL("Général"), LOOK("Apparence"), CAR("Voiture"), TRANSIT("Transports"), SOURCES("Sources") }
-enum class Target { FROM, TO, STOP, HOME, WORK }
+enum class Target { FROM, TO, STOP, PLACE }
+
+/** Un lieu en cours de nommage. [index] : celui qu'il remplace, ou -1 pour un nouveau. */
+data class Draft(val place: Place, val index: Int = -1)
 
 class Load<T>(val value: T? = null, val error: String? = null, val busy: Boolean = false)
 
@@ -64,10 +67,26 @@ class NovaViewModel : ViewModel() {
         }
     }
 
+    // --- Vos lieux ---
+    var draft by mutableStateOf<Draft?>(null)
+    /** Le lieu dont on cherche la nouvelle adresse ; il garde son nom. */
+    private var moving: Draft? = null
+    fun addPlace() { moving = null; searchFor(Target.PLACE) }
+    fun movePlace(d: Draft) { draft = null; searchFor(Target.PLACE); moving = d }
+    fun savePlace(d: Draft, name: String) {
+        val p = d.place.copy(name = name.trim().ifBlank { d.place.name })
+        Settings.update { it.copy(places = if (d.index in it.places.indices) it.places.toMutableList().apply { set(d.index, p) } else it.places + p) }
+        draft = null
+    }
+    fun removePlace(index: Int) { Settings.update { it.copy(places = it.places.filterIndexed { i, _ -> i != index }) }; draft = null }
+
     fun choose(p: Place) {
         when (target) {
-            Target.HOME -> { closeSearch(); Settings.update { it.copy(home = p.copy(name = "Maison", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) } }
-            Target.WORK -> { closeSearch(); Settings.update { it.copy(work = p.copy(name = "Travail", detail = listOf(p.name, p.detail).filter { s -> s.isNotBlank() }.joinToString(", "))) } }
+            Target.PLACE -> {
+                val old = moving; moving = null
+                closeSearch()
+                draft = Draft(p.copy(name = old?.place?.name ?: p.name, detail = listOf(p.name, p.detail).filter { it.isNotBlank() }.joinToString(", ")), old?.index ?: -1)
+            }
             Target.FROM -> { from = p; closeSearch(); refresh() }
             Target.TO -> { closeSearch(); go(p) }
             Target.STOP -> { closeSearch(); if (NavSession.state.value != null) NavSession.addStop(p) else addStop(p) }

@@ -21,13 +21,12 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SelectableDates
-import androidx.compose.material3.TimeInput
 import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -38,8 +37,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -165,7 +166,8 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
     var minutes by remember { mutableIntStateOf(0) }
     val later = remember { Instant.now().plusSeconds(7200).atZone(ZONE) }
     var date by remember { mutableStateOf(later.toLocalDate()) }
-    val clock = rememberTimePickerState(later.hour, later.minute, true)
+    var hour by remember { mutableIntStateOf(later.hour) }
+    var minute by remember { mutableIntStateOf(later.minute) }
     var calendar by remember { mutableStateOf(false) }
     var every by remember { mutableIntStateOf(current?.every?.takeIf { it > 15 } ?: 900) }
     var image by remember { mutableStateOf(current?.image ?: false) }
@@ -185,9 +187,8 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
     Spacer(Modifier.height(10.dp))
     if (!ShareForm.until) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Count("jours", days, 31, Modifier.weight(1f)) { days = it }; Count("heures", hours, 99, Modifier.weight(1f)) { hours = it }; Count("minutes", minutes, 999, Modifier.weight(1f)) { minutes = it }
-    } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Action(date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE)), Modifier.weight(1f)) { calendar = true }
-        TimeInput(clock)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        DayCell(date, Modifier.weight(1.3f)) { calendar = true }; Count("heure", hour, 23, Modifier.weight(1f), 2) { hour = it }; Count("minute", minute, 59, Modifier.weight(1f), 2) { minute = it }
     }
     title("Envoyer la position toutes les")
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((s, label) in RHYTHMS) Chip(label, s == every) { every = s } }
@@ -204,7 +205,7 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
     if (note.isNotBlank()) Body(note, Modifier.padding(top = 6.dp), color = Nova.Warn, size = 13.sp)
 
     val now = System.currentTimeMillis()
-    val end = if (ShareForm.until) date.atTime(clock.hour, clock.minute).atZone(ZONE).toInstant().toEpochMilli() else now + ((days * 24L + hours) * 60 + minutes) * 60_000L
+    val end = if (ShareForm.until) date.atTime(hour, minute).atZone(ZONE).toInstant().toEpochMilli() else now + ((days * 24L + hours) * 60 + minutes) * 60_000L
     val wrong = when { end < now + 60_000 -> if (ShareForm.until) "Cette heure est déjà passée." else "Choisissez une durée."; end > now + LONGEST -> "Un mois au plus."; else -> null }
     Spacer(Modifier.height(14.dp))
     Action(if (current == null) "Partager" else "Appliquer", Modifier.fillMaxWidth(), filled = true, enabled = wrong == null && !busy) { apply(end, every, image) }
@@ -217,12 +218,31 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
     }
 }
 
+/** Une case à chiffres. La toucher sélectionne tout : on tape le nouveau nombre par-dessus. */
 @Composable
-private fun Count(label: String, value: Int, max: Int, modifier: Modifier, onChange: (Int) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-    var text by remember { mutableStateOf("$value") }
-    Box(Modifier.fillMaxWidth().clip(Nova.Button).background(Nova.Raised).border(1.dp, Nova.LineStrong, Nova.Button).padding(vertical = 12.dp), contentAlignment = Alignment.Center) {
-        BasicTextField(text, { t -> val n = t.filter(Char::isDigit).take(3); if ((n.toIntOrNull() ?: 0) <= max) { text = n; onChange(n.toIntOrNull() ?: 0) } }, Modifier.fillMaxWidth().semantics { contentDescription = label }, singleLine = true,
+fun Count(label: String, value: Int, max: Int, modifier: Modifier, digits: Int = 1, onChange: (Int) -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    fun shown(n: Int) = "$n".padStart(digits, '0')
+    var text by remember { mutableStateOf(TextFieldValue(shown(value))) }
+    var focused by remember { mutableStateOf(false) }
+    Cell(if (focused) Nova.Signal else Nova.LineStrong) {
+        BasicTextField(text, { t -> val n = t.text.filter(Char::isDigit).take("$max".length); if ((n.toIntOrNull() ?: 0) <= max) { val new = n != text.text; text = t.copy(n, if (n == t.text) t.selection else TextRange(n.length)); if (new) onChange(n.toIntOrNull() ?: 0) } },
+            Modifier.fillMaxWidth().semantics { contentDescription = label }.onFocusChanged { f ->
+                if (f.isFocused && !focused) text = text.copy(selection = TextRange(0, text.text.length))
+                if (!f.isFocused && focused) text = TextFieldValue(shown(text.text.toIntOrNull() ?: 0))
+                focused = f.isFocused
+            }, singleLine = true,
             textStyle = TextStyle(color = Nova.Ink, fontSize = 18.sp, fontFamily = Nova.Sans, textAlign = TextAlign.Center), cursorBrush = SolidColor(Nova.Signal), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
     }
     Body(label, Modifier.padding(top = 4.dp), color = Nova.Muted, size = 12.sp)
+}
+
+@Composable
+private fun Cell(line: Color, modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) =
+    Box(modifier.fillMaxWidth().clip(Nova.Button).background(Nova.Raised).border(1.dp, line, Nova.Button).padding(vertical = 12.dp), contentAlignment = Alignment.Center, content = content)
+
+/** Une case de même taille, qui ouvre le calendrier. */
+@Composable
+private fun DayCell(date: LocalDate, modifier: Modifier, onClick: () -> Unit) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+    Cell(Nova.LineStrong, Modifier.clickable(onClickLabel = "Choisir le jour", onClick = onClick)) { Body(date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE)), size = 18.sp, lines = 1) }
+    Body("jour", Modifier.padding(top = 4.dp), color = Nova.Muted, size = 12.sp)
 }
