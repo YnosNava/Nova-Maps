@@ -11,6 +11,8 @@ Voiture, vélo, marche et transports en commun, sur le téléphone et sur l'écr
 
 **Tous les trajets**
 - Durée comparée en voiture, à vélo, à pied et en transports avant de partir. Chaque mode a ses propres chemins.
+- **Heure de départ** : trafic habituel selon le jour, l'heure et les routes, avec une marge en minutes.
+- **Partage de position** : un lien, une durée, et vos proches suivent votre trajet sur nova-maps.fr. Contenu chiffré, effacé à la fin.
 - Guidage avec flèche, temps restant, distance, heure d'arrivée, vitesse, et annonces à l'avance.
 - Recalcul automatique si vous quittez l'itinéraire. Voix facultative, coupée par défaut.
 - **Étapes** : ajoutez-les avant ou pendant le trajet, et faites-les glisser pour changer l'ordre.
@@ -62,7 +64,7 @@ Où les obtenir :
 
 ## Limites connues
 
-- Pas de trafic routier en direct, ni bouchons, ni travaux, ni radars mobiles : aucune source ouverte ne les donne. Les durées en voiture supposent une route dégagée.
+- Pas de trafic en direct, ni accidents, ni travaux, ni radars mobiles. Les durées en voiture suivent le trafic *habituel* : la forme des journées vient des comptages de Paris, l'ampleur dans 29 villes de l'indice TomTom 2025. Ailleurs, l'heure change peu la durée.
 - Une connexion est nécessaire pour calculer ou recalculer un trajet.
 - Voies, limitations et panneaux viennent d'OpenStreetMap. Ils manquent là où personne ne les a saisis. En cas de doute, le panneau du bord de route a raison.
 - **Radars** : l'article R413-15 du Code de la route interdit d'indiquer leur position. L'appli signale donc des *zones* de 300 m, 2 km ou 4 km, jamais un point. La liste officielle ne donne ni la route ni le sens : ils viennent d'OpenStreetMap. Quand le sens manque, la zone est signalée dans les deux.
@@ -87,7 +89,7 @@ Ces services voient les positions nécessaires à leurs réponses. Valhalla, Pho
 
 - `core` : itinéraires, guidage, transports. Du Kotlin pur, testé, sans Android ; il servira au futur site.
 - `app` : l'application, téléphone (`ui`) et voiture (`car`).
-- `relais` : la page PHP qui garde les clés d'API sur votre serveur.
+- `relais` : les pages PHP du serveur. `transports.php` garde les clés d'API, `partage.php` tient les partages de position.
 - `outils/tour.sh` : parcourt toute l'appli sur un émulateur, avec un petit hôte voiture qui parle le même protocole que fair-auto. À lancer depuis l'onglet *Actions*.
 
 ```

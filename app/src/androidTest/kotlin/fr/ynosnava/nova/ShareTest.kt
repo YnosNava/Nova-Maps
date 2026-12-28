@@ -78,7 +78,11 @@ class ShareTest {
                 ui { vm.home(); LocationSource.push(Fix(paris, 0.0, null, 5.0, System.currentTimeMillis())) }
                 Thread.sleep(4000); shot("60-bouton")
                 ui { vm.sharing = true }; Thread.sleep(1500); shot("61-partager")
-                fun tap(label: String) { val b = android.graphics.Rect(); inst.uiAutomation.rootInActiveWindow.findAccessibilityNodeInfosByText(label).first().getBoundsInScreen(b); inst.uiAutomation.executeShellCommand("input tap ${b.centerX()} ${b.centerY()}").close(); Thread.sleep(1800) }
+                fun tap(label: String) { 
+                    // Compose ne décrit l'écran qu'un instant après avoir vu un lecteur d'écran.
+                    val node = (1..20).firstNotNullOfOrNull { Thread.sleep(500); inst.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull { it.text?.toString() == label } }
+                    if (node == null) { android.util.Log.w("Nova", "introuvable à l'écran : $label"); return }
+                    val b = android.graphics.Rect(); node.getBoundsInScreen(b); inst.uiAutomation.executeShellCommand("input tap ${b.centerX()} ${b.centerY()}").close(); Thread.sleep(1800) }
                 tap("Avancé"); shot("61b-avance"); tap("Jusqu'à"); shot("61c-date")
                 // L'heure de départ : demain 18 h coûte plus que demain 4 h.
                 ui { vm.sharing = false; vm.pickMode(TravelMode.CAR); vm.go(Place("Porte de Bagnolet", "Paris", LatLon(48.8640, 2.4090))) }
