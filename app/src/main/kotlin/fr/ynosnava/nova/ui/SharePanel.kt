@@ -65,6 +65,9 @@ private const val DAY_MS = 86_400_000L
 private const val LONGEST = 31 * DAY_MS
 private val RHYTHMS = listOf(15 to "15 s", 60 to "1 min", 300 to "5 min", 900 to "15 min", 1800 to "30 min", 3600 to "1 h")
 
+/** Ce que montre le panneau ; gardé d'une ouverture à l'autre. */
+object ShareForm { var advanced by mutableStateOf(false); var until by mutableStateOf(false) }
+
 /** Discret, de la taille du bouton « Calques » ; rouge tant que la position est partagée. */
 @Composable
 fun ShareButton(onClick: () -> Unit) {
@@ -97,7 +100,6 @@ fun SharePanel(modifier: Modifier, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf(false) }
-    var advanced by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var copied by remember { mutableStateOf(false) }
@@ -107,7 +109,7 @@ fun SharePanel(modifier: Modifier, onClose: () -> Unit) {
         busy = true; error = null
         scope.launch {
             Repository.attempt { if (share == null) ShareSession.start(end, every, image) else ShareSession.change(end, every, image) }
-                .onSuccess { if (!editing) ShareSession.state.value?.let { send(context, it) }; editing = false; advanced = false }.onFailure { error = Repository.explain(it) }
+                .onSuccess { if (!editing) ShareSession.state.value?.let { send(context, it) }; editing = false; ShareForm.advanced = false }.onFailure { error = Repository.explain(it) }
             busy = false
         }
     }
@@ -116,7 +118,7 @@ fun SharePanel(modifier: Modifier, onClose: () -> Unit) {
         val s = share
         Row(verticalAlignment = Alignment.CenterVertically) {
             Strong(if (s == null) "Partager ma position" else if (editing) "Options du partage" else "Position partagée", Modifier.weight(1f), size = 17.sp)
-            Action(if (editing) "Retour" else "Fermer", color = Nova.Muted) { if (editing) { editing = false; advanced = false } else onClose() }
+            Action(if (editing) "Retour" else "Fermer", color = Nova.Muted) { if (editing) { editing = false; ShareForm.advanced = false } else onClose() }
         }
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
             Spacer(Modifier.height(12.dp))
@@ -140,9 +142,9 @@ fun SharePanel(modifier: Modifier, onClose: () -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((minutes, label) in listOf(15 to "15 min", 30 to "30 min", 60 to "1 h")) Action(label, Modifier.weight(1f), enabled = !busy) { apply(System.currentTimeMillis() + minutes * 60_000L, 15, false) }
-                Chip("Avancé", advanced, Modifier.heightIn(min = 48.dp)) { advanced = !advanced }
+                Chip("Avancé", ShareForm.advanced, Modifier.heightIn(min = 48.dp)) { ShareForm.advanced = !ShareForm.advanced }
             }
-            if (!advanced) Body(if (s == null) "Votre position part toutes les 15 secondes, avec la vitesse et l'itinéraire en cours." else "À partir de maintenant, toutes les 15 secondes. Le lien ne change pas.", Modifier.padding(top = 10.dp), color = Nova.Muted, size = 13.sp)
+            if (!ShareForm.advanced) Body(if (s == null) "Votre position part toutes les 15 secondes, avec la vitesse et l'itinéraire en cours." else "À partir de maintenant, toutes les 15 secondes. Le lien ne change pas.", Modifier.padding(top = 10.dp), color = Nova.Muted, size = 13.sp)
             else Advanced(s, busy, ::apply)
             if (busy) Body("Un instant…", Modifier.padding(top = 10.dp), color = Nova.Muted, size = 13.sp)
             error?.let { Body(it, Modifier.padding(top = 10.dp), color = Nova.Offline, size = 13.sp) }
@@ -158,7 +160,6 @@ private fun rhythm(every: Int) = when { every < 60 -> "une position toutes les $
 private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var until by remember { mutableStateOf(false) }
     var days by remember { mutableIntStateOf(0) }
     var hours by remember { mutableIntStateOf(2) }
     var minutes by remember { mutableIntStateOf(0) }
@@ -180,9 +181,9 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
 
     @Composable fun title(t: String) { Spacer(Modifier.height(14.dp)); Body(t, color = Nova.Muted, size = 13.sp); Spacer(Modifier.height(6.dp)) }
     title("Durée")
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Pendant", !until) { until = false }; Chip("Jusqu'à", until) { until = true } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Chip("Pendant", !ShareForm.until) { ShareForm.until = false }; Chip("Jusqu'à", ShareForm.until) { ShareForm.until = true } }
     Spacer(Modifier.height(10.dp))
-    if (!until) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    if (!ShareForm.until) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Count("jours", days, 31, Modifier.weight(1f)) { days = it }; Count("heures", hours, 99, Modifier.weight(1f)) { hours = it }; Count("minutes", minutes, 999, Modifier.weight(1f)) { minutes = it }
     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Action(date.format(DateTimeFormatter.ofPattern("EEE d MMM", Locale.FRANCE)), Modifier.weight(1f)) { calendar = true }
@@ -203,8 +204,8 @@ private fun Advanced(current: Share?, busy: Boolean, apply: (Long, Int, Boolean)
     if (note.isNotBlank()) Body(note, Modifier.padding(top = 6.dp), color = Nova.Warn, size = 13.sp)
 
     val now = System.currentTimeMillis()
-    val end = if (until) date.atTime(clock.hour, clock.minute).atZone(ZONE).toInstant().toEpochMilli() else now + ((days * 24L + hours) * 60 + minutes) * 60_000L
-    val wrong = when { end < now + 60_000 -> if (until) "Cette heure est déjà passée." else "Choisissez une durée."; end > now + LONGEST -> "Un mois au plus."; else -> null }
+    val end = if (ShareForm.until) date.atTime(clock.hour, clock.minute).atZone(ZONE).toInstant().toEpochMilli() else now + ((days * 24L + hours) * 60 + minutes) * 60_000L
+    val wrong = when { end < now + 60_000 -> if (ShareForm.until) "Cette heure est déjà passée." else "Choisissez une durée."; end > now + LONGEST -> "Un mois au plus."; else -> null }
     Spacer(Modifier.height(14.dp))
     Action(if (current == null) "Partager" else "Appliquer", Modifier.fillMaxWidth(), filled = true, enabled = wrong == null && !busy) { apply(end, every, image) }
     Body(wrong ?: "Fin : ${ShareService.until(end)}", Modifier.padding(top = 6.dp), color = if (wrong != null) Nova.Warn else Nova.Muted, size = 13.sp)
