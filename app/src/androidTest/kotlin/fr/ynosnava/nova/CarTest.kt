@@ -80,8 +80,23 @@ class CarTest {
         val lane = r.lanes.last { it.along <= split.along + 3 }.along
         drive(lane - 480, lane - 330, 25.0); Thread.sleep(6000); shot("22-voiture-voies")
         val t = host.template() as NavigationTemplate
-        val step = (t.navigationInfo as RoutingInfo).currentStep!!
-        assertTrue(step.lanes.isNotEmpty() && step.lanesImage != null && step.maneuver != null)
+        val info = t.navigationInfo as RoutingInfo; val step = info.currentStep!!
+        // Les voies partent dans l'image du carrefour : l'hôte la garde toujours, même quand la place manque.
+        assertTrue(info.junctionImage != null && step.lanes.isEmpty() && step.maneuver != null && step.cue.toString().length <= 24)
+        assertTrue(host.trip!!.steps.first().lanes.isNotEmpty())
+        val app = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        fun card(name: String, w: Int, h: Int, block: android.graphics.Canvas.() -> Unit) = File(out, "$name.png").outputStream().use { Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { b -> android.graphics.Canvas(b).apply { drawColor(0xFF3E63A8.toInt()); block() } }.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        card("22b-voies-image", 800, 480) {
+            drawBitmap((step.maneuver!!.icon!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap, 40f, 20f, null)
+            drawBitmap((info.junctionImage!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap, 40f, 260f, null)
+        }
+        card("22c-ronds-points", 1200, 480) {
+            listOf(fr.ynosnava.nova.core.Ring(emptyList(), 95.0) to 1, fr.ynosnava.nova.core.Ring.of(186.0, listOf(213.0), 159.0, 2) to 2, fr.ynosnava.nova.core.Ring.of(359.0, listOf(89.0, 1.0), 275.0, 3) to 3,
+                fr.ynosnava.nova.core.Ring.of(0.0, listOf(90.0, 0.0, 270.0), 178.0, 4) to 4, fr.ynosnava.nova.core.Ring.of(0.0, listOf(100.0, 60.0, 0.0, 300.0), 262.0, 5) to 5).forEachIndexed { i, (r, n) ->
+                drawBitmap(fr.ynosnava.nova.map.Icons.turn(fr.ynosnava.nova.core.Turn.ROUNDABOUT, n, 192, 0xFFFFFFFF.toInt(), r), 20f + i * 235, 20f, null)
+                drawBitmap(fr.ynosnava.nova.map.Icons.turn(fr.ynosnava.nova.core.Turn.ROUNDABOUT, n, 80, 0xFFFFFFFF.toInt(), r), 60f + i * 235, 300f, null)
+            }
+        }
         assertTrue(step.cue.toString(), step.cue.toString().contains("A 6"))
         assertTrue(t.destinationTravelEstimate!!.remainingTimeSeconds > 3600)
         val h = NavSession.state.value!!.hazards.first { it.start > 4000 }

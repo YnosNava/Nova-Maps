@@ -53,7 +53,17 @@ data class Step(
     val along: Double,
     val length: Double,
     val duration: Double,
+    /** Le dessin du rond-point, quand le tracé le permet. */
+    val ring: Ring? = null,
 ) {
+    /** Le même bandeau sur une seule ligne, là où la place manque. */
+    fun brief(most: Int): String {
+        val s = sign ?: return headline
+        val refs = s.refs.joinToString(" / ")
+        return (s.towards.size.coerceAtMost(3) downTo 0).map { n -> listOf(refs, s.towards.take(n).joinToString(", ")).filter { it.isNotBlank() }.joinToString(" · ") }
+            .filter { it.isNotBlank() }.let { l -> l.firstOrNull { it.length <= most } ?: l.lastOrNull() } ?: headline
+    }
+
     /** Ce qu'on lit sur le bandeau : le panneau d'abord, puis la rue. */
     val headline: String
         get() = sign?.text?.takeIf { it.isNotBlank() }

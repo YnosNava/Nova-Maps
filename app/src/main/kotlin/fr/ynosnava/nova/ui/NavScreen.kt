@@ -82,7 +82,7 @@ private fun Banner(s: NavState) {
         }
         val next = g?.next ?: return@Column
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TurnIcon(next.turn, next.roundaboutExit, 60.dp)
+            TurnIcon(next.turn, next.roundaboutExit, 60.dp, ring = next.ring)
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Strong(formatDistance(g.nextDistance), size = 30.sp, color = Nova.Signal)
@@ -92,7 +92,7 @@ private fun Banner(s: NavState) {
         g.lanes?.let { Spacer(Modifier.height(10.dp)); LaneRow(it.lanes) }
         g.afterNext?.let {
             Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) { Body("Puis", color = Nova.Muted, size = 14.sp); Spacer(Modifier.width(8.dp)); TurnIcon(it.turn, it.roundaboutExit, 24.dp, Nova.Muted); Spacer(Modifier.width(8.dp)); Body(it.headline, color = Nova.Muted, size = 14.sp, lines = 1) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Body("Puis", color = Nova.Muted, size = 14.sp); Spacer(Modifier.width(8.dp)); TurnIcon(it.turn, it.roundaboutExit, 24.dp, Nova.Muted, ring = it.ring); Spacer(Modifier.width(8.dp)); Body(it.headline, color = Nova.Muted, size = 14.sp, lines = 1) }
         }
     }
 }

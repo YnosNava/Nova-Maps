@@ -84,6 +84,7 @@ object Valhalla {
         val stops = ArrayList<Double>()
         // Une étape coupe le trajet en deux ; les numéros de points repartent alors de zéro.
         var base = 0
+        var entered: kotlinx.serialization.json.JsonElement? = null
         for ((n, leg) in legs.withIndex()) {
             val speeds = leg.obj("annotation").arr("maxspeed")
             speeds.forEachIndexed { i, s -> if (base + i < limits.size) limits[base + i] = s.num("speed")?.toInt()?.takeIf { it in 5..130 } ?: 0 }
@@ -114,9 +115,11 @@ object Valhalla {
                         duration = previous.duration + duration,
                         road = previous.road.ifBlank { s.str("name") ?: "" },
                         ref = previous.ref.ifBlank { s.str("ref") ?: "" },
+                        ring = ring(entered, m),
                     )
                     continue
                 }
+                entered = s
                 steps += Step(
                     turn = turn(type, m.str("modifier") ?: "", s.str("mode") == "ferry"),
                     roundaboutExit = m.num("exit")?.toInt(),
@@ -139,6 +142,18 @@ object Valhalla {
         }
         if (steps.isEmpty()) return null
         return Route(mode, path, steps, route.num("duration") ?: 0.0, limits, lanes, tolls.sorted(), toll || tolls.isNotEmpty(), motorway, ferry, stops)
+    }
+
+    /** Les sorties croisées sur l'anneau, puis la nôtre. Rien quand on y roule à gauche. */
+    private fun ring(entered: kotlinx.serialization.json.JsonElement?, exit: kotlinx.serialization.json.JsonObject): Ring? {
+        if (entered.str("driving_side") == "left") return null
+        val m = entered.obj("maneuver")
+        val passed = entered.arr("intersections").flatMap { x ->
+            val out = x.num("out")?.toInt()
+            val open = x.arr("entry").map { it.text == "true" }
+            x.arr("bearings").mapIndexedNotNull { i, b -> b.text?.toDoubleOrNull()?.takeIf { i != out && open.getOrNull(i) == true } }
+        }
+        return Ring.of(m.num("bearing_before") ?: return null, passed, exit.num("bearing_after") ?: return null, m.num("exit")?.toInt())
     }
 
     private fun arrow(s: String?): LaneArrow? = when (s) {

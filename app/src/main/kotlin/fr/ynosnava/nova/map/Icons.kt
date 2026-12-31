@@ -5,12 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PointF
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.core.graphics.createBitmap
 import fr.ynosnava.nova.core.Lane
 import fr.ynosnava.nova.core.LaneArrow
 import fr.ynosnava.nova.core.Look
+import fr.ynosnava.nova.core.Ring
 import fr.ynosnava.nova.core.Skin
 import fr.ynosnava.nova.core.Turn
 import kotlin.math.cos
@@ -162,7 +164,33 @@ object Icons {
         drawPath(Path().apply { moveTo(x + 4.5f, 21f); lineTo(x + 4.5f, 9f); arcTo(RectF(x - 4.5f, 4f, x + 4.5f, 13f), 0f, -180f); lineTo(x - 4.5f, 16f); moveTo(x - 8.5f, 12f); lineTo(x - 4.5f, 16.5f); lineTo(x - .5f, 12f) }, ink)
     }
 
-    fun turn(turn: Turn, exit: Int?, size: Int, color: Int = SIGNAL): Bitmap = draw(size, size) {
+    /** Le rond-point vu du dessus : le chemin à suivre en plein, le reste en retrait. */
+    private fun Canvas.ring(ring: Ring, exit: Int?, color: Int) {
+        val x = 12f; val y = 11.6f; val r = 5.4f
+        val ink = stroke(color, 2.5f); val ghost = stroke(color, 2.3f).apply { alpha = 90; strokeCap = Paint.Cap.BUTT }
+        fun at(swept: Double, d: Float) = Math.toRadians(90 - swept).let { PointF(x + d * cos(it).toFloat(), y + d * sin(it).toFloat()) }
+        val box = RectF(x - r, y - r, x + r, y + r); val out = ring.out.toFloat()
+        drawArc(box, 90 - out, out - 360, false, ghost)
+        for (s in ring.passed) { val a = at(s, r + 1.2f); val b = at(s, r + 4.6f); drawLine(a.x, a.y, b.x, b.y, ghost) }
+        val a = at(ring.out, r); val tip = at(ring.out, r + 5.4f)
+        drawLine(x, 22.8f, x, y + r, ink); drawArc(box, 90f, -out, false, ink); drawLine(a.x, a.y, tip.x, tip.y, ink)
+        val rad = Math.toRadians(90 - ring.out)
+        fun wing(d: Double) = PointF(tip.x - (3.4 * cos(rad + d)).toFloat(), tip.y - (3.4 * sin(rad + d)).toFloat())
+        val b = wing(.8); val c = wing(-.8)
+        drawPath(Path().apply { moveTo(b.x, b.y); lineTo(tip.x, tip.y); lineTo(c.x, c.y) }, ink)
+        if (exit != null) drawText("$exit", x, y + 2.4f, label(6.6f, color))
+    }
+
+    /** Les voies sur leur propre fond sombre, en une image large que l'hôte pose sous la distance. */
+    fun lanesCard(lanes: List<Lane>): Bitmap = draw(720, 150) {
+        drawRoundRect(RectF(0f, 0f, 720f, 150f), 22f, 22f, fill(DARK))
+        val b = lanes(lanes, 126, LIGHT, 0xFF4E5568.toInt())
+        val k = minOf(1f, 696f / b.width)
+        val w = b.width * k; val h = b.height * k
+        drawBitmap(b, null, RectF(360 - w / 2, 75 - h / 2, 360 + w / 2, 75 + h / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+    }
+
+    fun turn(turn: Turn, exit: Int?, size: Int, color: Int = SIGNAL, ring: Ring? = null): Bitmap = draw(size, size) {
         scale(size / 24f, size / 24f)
         val ink = stroke(color, 2.7f)
         val ghost = stroke(color, 2.7f).apply { alpha = 80 }
@@ -180,7 +208,7 @@ object Icons {
             Turn.EXIT_LEFT -> { drawLine(16f, 21f, 16f, 3f, ghost); bent(-42f, 16f, ink) }
             Turn.EXIT_RIGHT -> { drawLine(8f, 21f, 8f, 3f, ghost); bent(42f, 8f, ink) }
             Turn.MERGE -> { drawPath(Path().apply { moveTo(18f, 21f); quadTo(18f, 15f, 12f, 11f) }, ghost); bent(0f, 12f, ink) }
-            Turn.ROUNDABOUT -> {
+            Turn.ROUNDABOUT -> if (ring != null) ring(ring, exit, color) else {
                 drawCircle(12f, 11f, 7f, ink); drawLine(12f, 18f, 12f, 22.5f, ink)
                 if (exit != null) drawText("$exit", 12f, 14.6f, label(10f, color)) else drawCircle(12f, 11f, 1.6f, fill(color))
             }

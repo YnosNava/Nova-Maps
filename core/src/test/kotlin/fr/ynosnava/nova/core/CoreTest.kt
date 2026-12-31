@@ -110,6 +110,21 @@ class CoreTest {
         assertEquals(listOf("A 38"), s.refs); assertEquals(listOf("Dijon", "Autun", "Pouilly en Auxois"), s.towards); assertEquals("24", s.exit); assertTrue(s.isMotorway)
     }
 
+    @Test fun `le rond-point se dessine, sorties comprises`() {
+        // Relevé à Lieusaint : une sortie laissée à droite, la deuxième presque en face.
+        val a = Ring.of(186.0, listOf(213.0), 159.0, 2)
+        assertEquals(153.0, a.passed.single(), .1); assertEquals(207.0, a.out, .1)
+        val b = Ring.of(359.0, listOf(89.0, 1.0), 275.0, 3)
+        assertEquals(listOf(90.0, 178.0), b.passed); assertEquals(264.0, b.out, .1)
+        // Compte faux, demi-tour, sorties serrées : le dessin reste lisible.
+        assertEquals(listOf(90.0, 180.0), Ring.of(0.0, emptyList(), 270.0, 3).passed)
+        assertEquals(322.0, Ring.of(0.0, listOf(90.0, 0.0, 270.0), 178.0, 4).out, .1)
+        val c = Ring.of(0.0, listOf(100.0, 98.0, 95.0, 92.0), 90.0, 5); val all = c.passed + c.out
+        assertTrue("$all", all.zipWithNext().all { (x, y) -> y - x >= 33.9 } && all.first() >= 34.9 && all.last() <= 322.1)
+        val s = route.steps[1]
+        assertEquals("A 38 · Dijon, Autun", s.brief(24)); assertEquals("A 38 · Dijon", s.brief(14)); assertEquals("A 38", s.brief(5))
+    }
+
     @Test fun `le guidage previent, montre les voies et compte le temps`() {
         val n = Navigator(route)
         val a = n.update(fix(900.0))

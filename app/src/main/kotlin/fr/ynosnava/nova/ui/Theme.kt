@@ -37,6 +37,7 @@ import fr.ynosnava.nova.R
 import fr.ynosnava.nova.core.LegKind
 import fr.ynosnava.nova.core.Look
 import fr.ynosnava.nova.core.Skin
+import fr.ynosnava.nova.core.Ring
 import fr.ynosnava.nova.core.Turn
 import fr.ynosnava.nova.map.Icons
 
@@ -121,9 +122,9 @@ fun Chip(label: String, on: Boolean, modifier: Modifier = Modifier, onClick: () 
 ) { Body(label, color = if (on && !Nova.skin.light) Nova.Signal else Nova.Ink, size = 13.sp, weight = FontWeight.Medium, lines = 1) }
 
 @Composable
-fun TurnIcon(turn: Turn, exit: Int?, size: Dp, color: Color = Nova.Signal, modifier: Modifier = Modifier) {
+fun TurnIcon(turn: Turn, exit: Int?, size: Dp, color: Color = Nova.Signal, modifier: Modifier = Modifier, ring: Ring? = null) {
     val px = with(LocalDensity.current) { size.roundToPx() }
-    val bmp = remember(turn, exit, px, color) { Icons.turn(turn, exit, px, color.toArgb()).asImageBitmap() }
+    val bmp = remember(turn, exit, px, color, ring) { Icons.turn(turn, exit, px, color.toArgb(), ring).asImageBitmap() }
     Image(bmp, null, modifier.size(size))
 }
 

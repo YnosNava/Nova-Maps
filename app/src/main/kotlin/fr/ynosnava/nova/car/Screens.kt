@@ -97,7 +97,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
             Turn.ROUNDABOUT -> if (st.roundaboutExit != null) Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW else Maneuver.TYPE_ROUNDABOUT_ENTER_CCW
             Turn.FERRY -> Maneuver.TYPE_FERRY_BOAT; Turn.ARRIVE -> Maneuver.TYPE_DESTINATION
         }
-        return Maneuver.Builder(type).setIcon(icon(Icons.turn(st.turn, st.roundaboutExit, 128, card.ink))).apply {
+        return Maneuver.Builder(type).setIcon(icon(Icons.turn(st.turn, st.roundaboutExit, 192, card.ink, st.ring))).apply {
             if (type == Maneuver.TYPE_ROUNDABOUT_ENTER_AND_EXIT_CCW) setRoundaboutExitNumber(st.roundaboutExit!!.coerceAtLeast(1))
         }.build()
     }
@@ -109,6 +109,19 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
             setLanesImage(icon(Icons.lanes(lanes.lanes, 96, card.signal, card.dim)))
         }
     }.build()
+
+    /**
+     * La consigne en cours, à l'écran. Avec des voies, elle tient sur une ligne et les flèches partent
+     * dans l'image du carrefour : l'hôte retire les voies quand la carte est trop haute, jamais cette image.
+     */
+    private fun shown(g: Guidance): RoutingInfo {
+        val st = g.next!!; val lanes = g.lanes?.lanes
+        val b = RoutingInfo.Builder()
+        if (lanes == null) b.setCurrentStep(step(st, null), metres(g.nextDistance))
+        else b.setCurrentStep(CarStep.Builder(st.brief(24)).setManeuver(maneuver(st)).build(), metres(g.nextDistance)).setJunctionImage(icon(Icons.lanesCard(lanes)))
+        g.afterNext?.let { b.setNextStep(step(it, null)) }
+        return b.build()
+    }
 
     private fun shape(a: LaneArrow): Int = when (a) {
         LaneArrow.LEFT -> LaneDirection.SHAPE_NORMAL_LEFT; LaneArrow.SLIGHT_LEFT -> LaneDirection.SHAPE_SLIGHT_LEFT; LaneArrow.SHARP_LEFT -> LaneDirection.SHAPE_SHARP_LEFT
@@ -140,7 +153,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
             s.problem != null && s.guidance?.offRoute == true -> MessageInfo.Builder("Hors de l'itinéraire").setText(s.problem).build()
             g?.arrived == true -> MessageInfo.Builder("Vous êtes arrivé").setText(s.destination.name).build()
             g?.next == null || s.rerouting -> RoutingInfo.Builder().setLoading(true).build()
-            else -> RoutingInfo.Builder().setCurrentStep(step(g.next!!, g.lanes), metres(g.nextDistance)).apply { g.afterNext?.let { setNextStep(step(it, null)) } }.build()
+            else -> shown(g)
         })
         if (g != null && !g.arrived) t.setDestinationTravelEstimate(estimate(g.remainingDistance, g.remainingTime))
         return t.build()
