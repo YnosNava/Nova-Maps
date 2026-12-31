@@ -1,0 +1,81 @@
+12-31 14:23:08.146  2313  2313 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-31 14:23:08.151  2313  2313 I AndroidRuntime: Using default boot image
+12-31 14:23:08.151  2313  2313 I AndroidRuntime: Leaving lock profiling enabled
+12-31 14:23:08.248  2313  2313 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-31 14:23:08.596  2326  2326 I AndroidJUnitRunner: newApplication fr.ynosnava.nova.NovaApp
+12-31 14:23:08.842  2326  2348 I TestRunner: run started: 7 tests
+12-31 14:23:08.843  2326  2348 I TestRunner: started: voiture(fr.ynosnava.nova.CarTest)
+12-31 14:26:06.174  2326  2348 W Nova    : fluidité : 82 images, 0 bonds, 100 % du chemin en pas de moins de 5 m, plus grand 3.7295839822151993 m ; 
+12-31 14:26:39.975  2326  2348 I TestRunner: finished: voiture(fr.ynosnava.nova.CarTest)
+12-31 14:26:39.978  2326  2348 I TestRunner: started: partage(fr.ynosnava.nova.ShareTest)
+12-31 14:26:59.754  2326  2332 I osnava.nova.dev: JIT allocated 54KB for compiled code of void fr.ynosnava.nova.ui.RootKt.NovaRoot(fr.ynosnava.nova.ui.NovaViewModel, androidx.compose.runtime.Composer, int)
+12-31 14:26:59.754  2326  2332 I osnava.nova.dev: Compiler allocated 5437KB to compile void fr.ynosnava.nova.ui.RootKt.NovaRoot(fr.ynosnava.nova.ui.NovaViewModel, androidx.compose.runtime.Composer, int)
+12-31 14:27:28.573  2326  2332 I osnava.nova.dev: Compiler allocated 7720KB to compile void fr.ynosnava.nova.ui.PlanScreenKt.PlanScreen(fr.ynosnava.nova.ui.NovaViewModel, fr.ynosnava.nova.data.Prefs, androidx.compose.runtime.Composer, int)
+12-31 14:28:12.402  2326  2363 W Nova    : 127.0.0.1 a répondu 500
+12-31 14:28:33.585  2326  2332 I osnava.nova.dev: Compiler allocated 6593KB to compile void fr.ynosnava.nova.ui.RootKt.HomeScreen(fr.ynosnava.nova.ui.NovaViewModel, boolean, double, int, boolean, fr.ynosnava.nova.core.LatLon, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function0, androidx.compose.runtime.Composer, int)
+12-31 14:28:38.139  2326  2348 I TestRunner: finished: partage(fr.ynosnava.nova.ShareTest)
+12-31 14:28:38.242  2326  2348 I TestRunner: started: relaisMuet(fr.ynosnava.nova.TourTest)
+12-31 14:28:40.443  2326  2348 I TestRunner: finished: relaisMuet(fr.ynosnava.nova.TourTest)
+12-31 14:28:40.444  2326  2348 I TestRunner: started: tour(fr.ynosnava.nova.TourTest)
+12-31 14:29:47.443  2326  2326 I Nova    : boussole : 119.99999999999999
+12-31 14:34:08.902  2326  2332 I osnava.nova.dev: Compiler allocated 6328KB to compile void fr.ynosnava.nova.ui.JourneyScreenKt.LegRow(fr.ynosnava.nova.ui.NovaViewModel, fr.ynosnava.nova.core.Leg, int, boolean, androidx.compose.runtime.Composer, int)
+12-31 14:34:41.641  2326  2332 I osnava.nova.dev: Compiler allocated 6587KB to compile void fr.ynosnava.nova.ui.RootKt.HomeScreen(fr.ynosnava.nova.ui.NovaViewModel, boolean, double, int, boolean, fr.ynosnava.nova.core.LatLon, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function0, androidx.compose.runtime.Composer, int)
+12-31 14:36:01.882  2326  2348 I Nova    : auto : WALK>METRO6>BIKE avant=WALK>METRO6>WALK>BUS216>WALK | WALK>METRO6>BIKE avant=WALK>METRO6>WALK>BUS216>WALK | WALK>RERC>WALK avant=null | WALK>METRO6>BIKE avant=WALK>METRO6>WALK>BUS216>WALK | WALK>METRO6>BIKE avant=WALK>METRO6>WALK>BUS216>WALK
+12-31 14:36:11.090  2326  2348 I TestRunner: finished: tour(fr.ynosnava.nova.TourTest)
+12-31 14:36:11.113  2326  2348 I TestRunner: started: national(fr.ynosnava.nova.TourTest)
+12-31 14:36:12.841  2326  2348 I TestRunner: finished: national(fr.ynosnava.nova.TourTest)
+12-31 14:36:12.843  2326  2348 I TestRunner: started: telecharge(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:22.942  2326  2348 I TestRunner: finished: telecharge(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:22.944  2326  2348 I TestRunner: started: remplace(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:22.964  2326  2348 E TestRunner: assumption failed: remplace(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:22.966  2326  2348 E TestRunner: ----- begin exception -----
+12-31 14:36:22.966  2326  2348 E TestRunner: org.junit.AssumptionViolatedException: got: <false>, expected: is <true>
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.Assume.assumeThat(Assume.java:106)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.Assume.assumeTrue(Assume.java:50)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at fr.ynosnava.nova.UpdateTest.remplace(UpdateTest.kt:47)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at java.lang.reflect.Method.invoke(Native Method)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.model.FrameworkMethod$1.runReflectiveCall(FrameworkMethod.java:59)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.internal.runners.model.ReflectiveCallable.run(ReflectiveCallable.java:12)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.model.FrameworkMethod.invokeExplosively(FrameworkMethod.java:56)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.internal.runners.statements.InvokeMethod.evaluate(InvokeMethod.java:17)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner$1.evaluate(BlockJUnit4ClassRunner.java:100)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.runLeaf(ParentRunner.java:366)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:103)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.BlockJUnit4ClassRunner.runChild(BlockJUnit4ClassRunner.java:63)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at androidx.test.ext.junit.runners.AndroidJUnit4.run(AndroidJUnit4.java:162)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:128)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.Suite.runChild(Suite.java:27)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$4.run(ParentRunner.java:331)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$1.schedule(ParentRunner.java:79)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.runChildren(ParentRunner.java:329)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.access$100(ParentRunner.java:66)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$2.evaluate(ParentRunner.java:293)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner$3.evaluate(ParentRunner.java:306)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runners.ParentRunner.run(ParentRunner.java:413)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:137)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at org.junit.runner.JUnitCore.run(JUnitCore.java:115)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:68)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at androidx.test.internal.runner.TestExecutor.execute(TestExecutor.java:59)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at androidx.test.runner.AndroidJUnitRunner.onStart(AndroidJUnitRunner.java:467)
+12-31 14:36:22.966  2326  2348 E TestRunner: 	at android.app.Instrumentation$InstrumentationThread.run(Instrumentation.java:2402)
+12-31 14:36:22.966  2326  2348 E TestRunner: ----- end exception -----
+12-31 14:36:22.976  2326  2348 I TestRunner: finished: remplace(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:22.978  2326  2348 I TestRunner: run finished: 7 tests, 0 failed, 0 ignored
+12-31 14:36:23.182  2313  2313 I AndroidRuntime: VM exiting with result code 0.
+12-31 14:36:24.618  2962  2962 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-31 14:36:24.622  2962  2962 I AndroidRuntime: Using default boot image
+12-31 14:36:24.623  2962  2962 I AndroidRuntime: Leaving lock profiling enabled
+12-31 14:36:24.749  2962  2962 D AndroidRuntime: Calling main entry com.android.commands.am.Am
+12-31 14:36:25.073  2975  2975 I AndroidJUnitRunner: newApplication fr.ynosnava.nova.NovaApp
+12-31 14:36:25.209  2975  2994 I TestRunner: run started: 1 tests
+12-31 14:36:25.210  2975  2994 I TestRunner: started: remplace(fr.ynosnava.nova.UpdateTest)
+12-31 14:36:32.335  2962  2962 I AndroidRuntime: VM exiting with result code 0.
+12-31 14:36:41.111  3170  3198 W Nova    : valhalla1.openstreetmap.de a répondu 400
