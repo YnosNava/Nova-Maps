@@ -2,10 +2,12 @@ name: Tour sur émulateur
 
 # Parcourt l'appli sur un vrai Android, avec les vrais services, et garde les captures.
 on:
+  push:
+    branches: [atelier]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   tour:
@@ -34,3 +36,9 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with: { name: captures, path: captures }
+      - name: Déposer les captures
+        if: always() && github.ref == 'refs/heads/atelier'
+        run: |
+          mv captures /tmp/captures; git checkout -q --orphan captures; git rm -rfq . ; rm -rf ./*
+          cp -r /tmp/captures .; git add -f captures
+          git -c user.name=ci -c user.email=ci@users.noreply.github.com commit -qm captures; git push -qf origin captures
