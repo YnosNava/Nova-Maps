@@ -90,6 +90,12 @@ class CarTest {
             drawBitmap((step.maneuver!!.icon!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap, 40f, 20f, null)
             drawBitmap((info.junctionImage!!.icon!!.loadDrawable(app) as android.graphics.drawable.BitmapDrawable).bitmap, 40f, 260f, null)
         }
+        card("22d-voies-variees", 800, 480) {
+            val a = fr.ynosnava.nova.core.LaneArrow.STRAIGHT; val r = fr.ynosnava.nova.core.LaneArrow.SLIGHT_RIGHT
+            fun lane(good: Boolean, use: fr.ynosnava.nova.core.LaneArrow?, vararg l: fr.ynosnava.nova.core.LaneArrow) = fr.ynosnava.nova.core.Lane(l.toList(), good, use)
+            drawBitmap(fr.ynosnava.nova.map.Icons.lanesCard(listOf(lane(false, null, a), lane(false, null, a), lane(true, r, r), lane(true, r, r)), -1), 40f, 40f, null)
+            drawBitmap(fr.ynosnava.nova.map.Icons.lanesCard(listOf(lane(false, null, a), lane(true, r, a, r), lane(true, r, r), lane(false, null, a), lane(false, null, a), lane(false, null, a), lane(false, null, a)), -1), 40f, 260f, null)
+        }
         card("22c-ronds-points", 1200, 480) {
             listOf(fr.ynosnava.nova.core.Ring(emptyList(), 95.0) to 1, fr.ynosnava.nova.core.Ring.of(186.0, listOf(213.0), 159.0, 2) to 2, fr.ynosnava.nova.core.Ring.of(359.0, listOf(89.0, 1.0), 275.0, 3) to 3,
                 fr.ynosnava.nova.core.Ring.of(0.0, listOf(90.0, 0.0, 270.0), 178.0, 4) to 4, fr.ynosnava.nova.core.Ring.of(0.0, listOf(100.0, 60.0, 0.0, 300.0), 262.0, 5) to 5).forEachIndexed { i, (r, n) ->

@@ -118,7 +118,7 @@ class DriveScreen(context: CarContext, private val renderer: CarRenderer) : Scre
         val st = g.next!!; val lanes = g.lanes?.lanes
         val b = RoutingInfo.Builder()
         if (lanes == null) b.setCurrentStep(step(st, null), metres(g.nextDistance))
-        else b.setCurrentStep(CarStep.Builder(st.brief(24)).setManeuver(maneuver(st)).build(), metres(g.nextDistance)).setJunctionImage(icon(Icons.lanesCard(lanes)))
+        else b.setCurrentStep(CarStep.Builder(st.brief(24)).setManeuver(maneuver(st)).build(), metres(g.nextDistance)).setJunctionImage(icon(Icons.lanesCard(lanes, card.ink)))
         g.afterNext?.let { b.setNextStep(step(it, null)) }
         return b.build()
     }

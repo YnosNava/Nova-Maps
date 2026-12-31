@@ -181,11 +181,10 @@ object Icons {
         if (exit != null) drawText("$exit", x, y + 2.4f, label(6.6f, color))
     }
 
-    /** Les voies sur leur propre fond sombre, en une image large que l'hôte pose sous la distance. */
-    fun lanesCard(lanes: List<Lane>): Bitmap = draw(720, 150) {
-        drawRoundRect(RectF(0f, 0f, 720f, 150f), 22f, 22f, fill(DARK))
-        val b = lanes(lanes, 126, LIGHT, 0xFF4E5568.toInt())
-        val k = minOf(1f, 696f / b.width)
+    /** Les voies à même la carte de l'hôte, sans fond ni cadre : pleines pour celles à prendre, en retrait pour les autres. */
+    fun lanesCard(lanes: List<Lane>, ink: Int): Bitmap = draw(720, 150) {
+        val b = lanes(lanes, 150, ink, ink, bare = true)
+        val k = minOf(1f, 716f / b.width)
         val w = b.width * k; val h = b.height * k
         drawBitmap(b, null, RectF(360 - w / 2, 75 - h / 2, 360 + w / 2, 75 + h / 2), Paint(Paint.FILTER_BITMAP_FLAG))
     }
@@ -223,22 +222,26 @@ object Icons {
     }
 
     /** La chaussée vue du dessus : les bonnes voies allumées, les autres éteintes. */
-    fun lanes(lanes: List<Lane>, height: Int, good: Int = SIGNAL, dim: Int = DIM): Bitmap {
+    fun lanes(lanes: List<Lane>, height: Int, good: Int = SIGNAL, dim: Int = DIM, bare: Boolean = false): Bitmap {
         val unit = height / 28f
         val w = 26f
         return draw((lanes.size * w * unit).toInt() + 1, height) {
             scale(unit, unit)
             lanes.forEachIndexed { i, lane ->
                 save(); translate(i * w, 0f)
-                if (lane.good) drawRoundRect(RectF(1.5f, 0.5f, w - 1.5f, 27.5f), 4f, 4f, fill(good).apply { alpha = 45 })
-                if (i > 0) drawLine(0f, 3f, 0f, 25f, stroke(dim, .8f).apply { pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f, 3f), 0f) })
+                if (lane.good && !bare) drawRoundRect(RectF(1.5f, 0.5f, w - 1.5f, 27.5f), 4f, 4f, fill(good).apply { alpha = 45 })
+                if (i > 0) drawLine(0f, 3f, 0f, 25f, stroke(dim, .8f).apply { if (bare) alpha = 90; pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f, 3f), 0f) })
                 translate(1f, 2f)
                 val arrows = lane.arrows.ifEmpty { listOf(LaneArrow.STRAIGHT) }
                 // La flèche à suivre se dessine en dernier, par-dessus les autres.
                 for (a in arrows.sortedBy { it == lane.use }) {
-                    val ink = stroke(if (lane.good && (lane.use == null || a == lane.use)) good else dim, 2.8f)
+                    val take = lane.good && (lane.use == null || a == lane.use)
+                    val ink = stroke(if (take) good else dim, 2.8f)
+                    // La flèche entière pâlit d'un bloc : ses traits ne ressortent pas là où ils se croisent.
+                    if (bare && !take) saveLayerAlpha(null, 95)
                     val t = angle(a)
                     if (a == LaneArrow.UTURN) uturn(ink) else bent(t, if (arrows.size > 1) 12f else 12f - t / 90f * 3f, ink)
+                    if (bare && !take) restore()
                 }
                 restore()
             }
