@@ -1,0 +1,10 @@
+name: sonde
+on: {push: {branches: [sonde]}}
+jobs:
+  s:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -u p.py
